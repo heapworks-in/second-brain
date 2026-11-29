@@ -5,8 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, BookOpen, Check, Clock, RefreshCw, X } from "lucide-react";
 import type { DeskDTO, ProposalDTO } from "@/lib/dto";
+import type { SweepResult } from "@/domain/desk/sweep";
+import { relativeTime } from "@/lib/format";
 import { Button } from "../ui";
 import { PRIMARY_LABELS, dismissNote, groupIntoSections } from "./answers";
+import { KINDS, PRESSURE_EDGE, PRESSURE_LABEL, pressureOf } from "./kinds";
+import { SweepReadout } from "./sweep-readout";
 
 /** An origin that is not a path into this app -- a Slack permalink, a deep link into another app. */
 function external(href: string): boolean {
@@ -54,6 +58,10 @@ export function DeskPage({ initial }: { initial: DeskDTO }) {
   const [desk, setDesk] = useState(initial);
   const [answered, setAnswered] = useState<Answered | null>(null);
   const [busy, setBusy] = useState(false);
+  // What the last sweep did, kept rather than discarded: the route has always returned it, and the
+  // page throwing it away is what made Refresh a button that provably did something and said
+  // nothing at all about what.
+  const [sweep, setSweep] = useState<SweepResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focused, setFocused] = useState(0);
   // Counted here rather than read from the server: it is what this sitting has got through, which
@@ -119,19 +127,39 @@ export function DeskPage({ initial }: { initial: DeskDTO }) {
     }
   }, [answered, settle]);
 
+  const reread = useCallback(async () => {
+    const res = await fetch("/api/desk", { cache: "no-store" });
+    if (res.ok) settle((await res.json()) as DeskDTO);
+  }, [settle]);
+
   const refresh = useCallback(async () => {
     setBusy(true);
     try {
-      // The route waits for the sweep it queued, so by the time this answers the proposals
-      // table is already the new one -- no sleep to guess at, which is what used to make the
-      // button re-read the desk it already had.
-      await fetch("/api/desk/refresh", { method: "POST" });
-      const res = await fetch("/api/desk", { cache: "no-store" });
-      if (res.ok) settle((await res.json()) as DeskDTO);
+      // The route runs the sweep rather than queueing it, so by the time this answers the
+      // proposals table is already the new one -- no sleep to guess at, which is what used to
+      // make the button re-read the desk it already had. What it answers *with* is the account
+      // of the sweep, which the page used to drop on the floor.
+      const res = await fetch("/api/desk/refresh", { method: "POST" });
+      if (res.ok) setSweep((await res.json()) as SweepResult);
+      await reread();
     } finally {
       setBusy(false);
     }
-  }, [settle]);
+  }, [reread]);
+
+  // The context lookup is the one slow thing a sweep can start: a model round trip per new card,
+  // ten seconds or so each, with the notes landing on the cards as it goes. Polled because the
+  // only signal that it has finished is the desk having changed.
+  // ponytail: fixed window, a job-status endpoint if the lookup ever grows a queue worth watching.
+  useEffect(() => {
+    if (!sweep?.briefing) return;
+    const every = setInterval(() => void reread(), 4000);
+    const stop = setTimeout(() => clearInterval(every), 60_000);
+    return () => {
+      clearInterval(every);
+      clearTimeout(stop);
+    };
+  }, [sweep, reread]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -173,7 +201,10 @@ export function DeskPage({ initial }: { initial: DeskDTO }) {
   const hidden = desk.open - desk.proposals.length;
 
   return (
-    <div className="flex flex-col gap-5 w-full max-w-[52rem] mx-auto px-1 pt-2 sm:pt-5">
+    /* 52rem is a reading measure and these rows are not prose: a card is a short title, one line
+       of evidence and three buttons, which left 624px of a 1456px window empty and still pushed
+       the sixth card below the fold. Wider, and two abreast once there is room for it. */
+    <div className="flex flex-col gap-5 w-full max-w-[52rem] lg:max-w-[64rem] xl:max-w-[76rem] mx-auto px-1 pt-2 sm:pt-5">
       <header className="flex items-center gap-3">
         <span className="font-mono tabular-nums text-[11.5px] text-fg-faint">
           {desk.open} {desk.open === 1 ? "decision" : "decisions"}
@@ -200,6 +231,8 @@ export function DeskPage({ initial }: { initial: DeskDTO }) {
         </Button>
       </header>
 
+      {sweep && <SweepReadout sweep={sweep} onDismiss={() => setSweep(null)} />}
+
       {ordered.length === 0 ? (
         // Two empty states, because they say different things: one is the end of a sitting and
         // carries what it was worth, the other is simply a quiet morning.
@@ -213,7 +246,9 @@ export function DeskPage({ initial }: { initial: DeskDTO }) {
               <h2 className="m-0 micro">{section.title}</h2>
               <span className="font-mono tabular-nums text-[11px] text-fg-faint">{section.cards.length}</span>
             </div>
-            <div className="flex flex-col gap-1.5">
+            {/* A section of one stays full width rather than leaving half a row empty -- the grid
+                is here to fit more on the screen, and a column of gaps fits less. */}
+            <div className={section.cards.length > 1 ? "grid gap-1.5 lg:grid-cols-2" : "flex flex-col gap-1.5"}>
               {section.cards.map((card) => (
                 <Row
                   key={card.id}
@@ -258,6 +293,13 @@ export function DeskPage({ initial }: { initial: DeskDTO }) {
  * The source is the part the single card never had. A sentence you cannot check is one you either
  * take on trust or ignore, and ignoring is cheaper -- so every row names the thing it is about and
  * links to it wherever there is somewhere to go.
+ *
+ * Three things on a row exist to tell it apart from the row above, because eleven kinds used to
+ * render as one: six cards of identical shape, with nothing saying whether this was a date gone by
+ * or a file with no home. The left edge carries the pressure, the icon and label carry the kind,
+ * and a grouped card's count is set in front of the title rather than left inside the prose. The
+ * page was not monotonous because it was plain; it was monotonous because every row said the same
+ * amount.
  */
 function Row({
   card,
@@ -274,6 +316,9 @@ function Row({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const note = dismissNote(card.dismissRate);
+  const { icon: Icon, label } = KINDS[card.kind];
+  const pressure = pressureOf(card.rank);
+  const tint = pressure === "high" ? "text-danger" : pressure === "medium" ? "text-warn" : "text-fg-faint";
 
   useEffect(() => {
     // Optional-called: jsdom has no scrollIntoView, and a keyboard nicety must never be the thing
@@ -285,16 +330,36 @@ function Row({
     <div
       ref={ref}
       onMouseEnter={onFocus}
-      className={`pane px-3.5 py-3 flex flex-col gap-2.5 transition-colors ${focused ? "border-violet-bright/40 bg-layer-2" : ""}`}
+      className="pane px-3.5 py-3 flex flex-col gap-2.5 transition-colors"
+      /* Inline, because `.pane` is unlayered CSS and so beats the utilities that used to be here:
+         the focus highlight on these rows had been dead for exactly that reason, which is worth
+         knowing before reaching for `border-l-danger` on anything else wearing `pane`. */
+      style={{
+        borderColor: focused ? "var(--color-violet)" : undefined,
+        borderLeftWidth: "2px",
+        borderLeftColor: PRESSURE_EDGE[pressure],
+        background: focused ? "var(--color-layer-2)" : undefined,
+      }}
     >
-      <div className="flex flex-col gap-0.5 min-w-0">
+      <div className="flex flex-col gap-1 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Icon size={12} className={`shrink-0 ${tint}`} aria-hidden />
+          <span className="font-mono text-[11px] text-fg-faint">{label}</span>
+          <span className="flex-1" />
+          {/* Two ages, and they answer different questions: the evidence says how late the thing
+              itself is, this says how long the desk has been asking. A card you have walked past
+              four times is worth being able to see. */}
+          <span className="shrink-0 text-[11px] text-fg-faint" title={PRESSURE_LABEL[pressure]}>
+            noticed {relativeTime(card.createdAt)}
+          </span>
+        </div>
         <div className="flex items-baseline gap-2 min-w-0">
-          <h3 className="m-0 text-[14px] font-medium leading-snug text-balance min-w-0">{card.title}</h3>
           {card.count > 1 && (
-            <span className="shrink-0 font-mono tabular-nums text-[11px] text-fg-faint" aria-label={`${card.count} items`}>
-              ×{card.count}
+            <span className="shrink-0 font-mono tabular-nums text-[17px] leading-none text-violet-bright" aria-label={`${card.count} items`}>
+              {card.count}
             </span>
           )}
+          <h3 className="m-0 text-[14px] font-medium leading-snug text-balance min-w-0">{card.title}</h3>
         </div>
         <p className="m-0 text-[12.5px] text-fg-muted">{card.detail}</p>
         {note && <p className="m-0 text-[11.5px] text-fg-faint">{note}</p>}
@@ -317,7 +382,8 @@ function Row({
         )}
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap">
+      {/* Pinned to the bottom so two cards sharing a grid row line their buttons up. */}
+      <div className="mt-auto flex items-center gap-2 flex-wrap">
         <Button size="sm" variant="primary" icon={Check} disabled={busy} onClick={() => onAnswer("accept")}>
           {PRIMARY_LABELS[card.kind](card.count)}
         </Button>

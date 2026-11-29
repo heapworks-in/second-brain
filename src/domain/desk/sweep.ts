@@ -1,12 +1,20 @@
 import type { DB } from "@/db/client";
 import { enqueueJob } from "@/jobs/queue";
-import { collectDrafts } from "./generators";
+import { collectDrafts, type Probe } from "./generators";
 import { reconcileProposals, type ReconcileResult } from "./reconcile";
 import { sweepObservationText } from "@/domain/observations";
 
 export type SweepResult = ReconcileResult & {
   /** Observations whose raw text the TTL dropped on this pass. */
   forgotten: number;
+  /** What every source looked for and found, in the order they ran. */
+  probes: Probe[];
+  /** The whole sweep, measured rather than guessed at. Single-digit milliseconds on a library
+   *  this size, which is the honest reason Refresh shows an account instead of a progress bar. */
+  ms: number;
+  /** Whether the context lookup went to the queue. The one slow thing a sweep can start -- a
+   *  model round trip per new card -- so it is the only part worth showing in flight. */
+  briefing: boolean;
 };
 
 /**
@@ -23,7 +31,8 @@ export type SweepResult = ReconcileResult & {
  * schedule.
  */
 export function sweepDesk(db: DB, now = new Date(), log: (m: string) => void = () => {}): SweepResult {
-  const drafts = collectDrafts(db, now, (m) => log(`[desk] ${m}`));
+  const started = Date.now();
+  const { drafts, probes } = collectDrafts(db, now, (m) => log(`[desk] ${m}`));
   const result = reconcileProposals(db, drafts, now);
   const forgotten = sweepObservationText(db, now);
   if (forgotten) log(`[desk] dropped the text of ${forgotten} observation(s) past the 14-day TTL`);
@@ -33,12 +42,14 @@ export function sweepDesk(db: DB, now = new Date(), log: (m: string) => void = (
   // Newly opened cards have nothing attached yet. Queued rather than done here: the sweep is
   // synchronous and runs behind a button press, and looking something up is a model round trip per
   // card. Only when something opened, so an idle desk queues nothing.
+  let briefing = false;
   if (result.opened > 0) {
     try {
       enqueueJob(db, "brief_desk", {});
+      briefing = true;
     } catch (err) {
       log(`[desk] could not queue the context lookup: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  return { ...result, forgotten };
+  return { ...result, forgotten, probes, briefing, ms: Date.now() - started };
 }

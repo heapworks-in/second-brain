@@ -154,6 +154,24 @@
   }
 }
 
+/* The sweep's account, one source at a time. Presentation, not measurement -- the sweep has
+ * already finished when these render -- so the delay per row is small enough to read as the
+ * questions being asked in order rather than as a wait. */
+@keyframes sweep-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sweep-row {
+  animation: sweep-in 240ms ease-out both;
+}
+
 .kbd {
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -192,6 +210,11 @@ body:not(:has(#rail-slot > *)) .rail-toggle {
 @media (prefers-reduced-motion: reduce) {
   .live-dot,
   .glow-breathing {
+    animation: none;
+  }
+  /* The stagger is the whole point of this one, so it goes entirely rather than running fast:
+     `both` would otherwise leave every row holding its starting opacity of zero. */
+  .sweep-row {
     animation: none;
   }
   * {

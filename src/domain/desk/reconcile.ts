@@ -1,5 +1,6 @@
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
+import type { ProposalKind } from "@/db/enums";
 import { proposals } from "@/db/schema";
 import { dismissRates, rankDraft } from "./rank";
 import type { ProposalDraft } from "./types";
@@ -13,6 +14,10 @@ export interface ReconcileResult {
   returned: number;
   /** Rows already there and still emitted; re-ranked, otherwise untouched. */
   refreshed: number;
+  /** Which source each new row came from. The totals say how much changed; this says where, which
+   *  is the only part a person can act on -- "two new" is a number, "two tasks went past their
+   *  date" is a reason to look. */
+  openedByKind: Partial<Record<ProposalKind, number>>;
 }
 
 /**
@@ -43,7 +48,7 @@ export function reconcileProposals(db: DB, drafts: ProposalDraft[], now: Date): 
   // Ranked before the transaction opens, not inside it: ranking reads settings and counts past
   // decisions, and neither depends on anything this transaction is about to write.
   const ranks = new Map(drafts.map((d) => [`${d.kind}\u0000${d.sourceRef}`, rankDraft(db, d, rates)]));
-  const result: ReconcileResult = { opened: 0, expired: 0, returned: 0, refreshed: 0 };
+  const result: ReconcileResult = { opened: 0, expired: 0, returned: 0, refreshed: 0, openedByKind: {} };
 
   db.transaction((tx) => {
     // A snooze that has run out comes back first, so a draft arriving for the same row this
@@ -81,6 +86,7 @@ export function reconcileProposals(db: DB, drafts: ProposalDraft[], now: Date): 
           })
           .run();
         result.opened += 1;
+        result.openedByKind[draft.kind] = (result.openedByKind[draft.kind] ?? 0) + 1;
         continue;
       }
       // Evidence and rank are refreshed whatever the state, so a dismissed proposal that is

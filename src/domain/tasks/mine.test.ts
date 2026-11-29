@@ -80,7 +80,7 @@ describe("a teammate's row never reaches a surface that means 'my work'", () => 
     // Every threshold at its lowest, so nothing here is quiet merely because it is too recent.
     setSetting(t.db, "desk.owedWaitDays", "1");
     setSetting(t.db, "desk.stalledPlanDays", "1");
-    expect(collectDrafts(t.db, NOW)).toHaveLength(0);
+    expect(collectDrafts(t.db, NOW).drafts).toHaveLength(0);
   });
 
   it("is in neither half of the week's review", () => {

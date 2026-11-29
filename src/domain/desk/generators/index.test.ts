@@ -16,7 +16,7 @@ describe("GENERATORS", () => {
 
   it("produces nothing at all on an empty database rather than failing", () => {
     t = makeTestDb();
-    expect(collectDrafts(t.db, new Date("2026-11-08T09:00:00.000Z"))).toEqual([]);
+    expect(collectDrafts(t.db, new Date("2026-11-08T09:00:00.000Z")).drafts).toEqual([]);
   });
 });
 
@@ -30,7 +30,14 @@ describe("collectDrafts", () => {
     vi.spyOn(first, "run").mockImplementation(() => {
       throw new Error("nope");
     });
-    expect(collectDrafts(t.db, new Date("2026-11-08T09:00:00.000Z"), (m) => logged.push(m))).toEqual([]);
+    const { drafts, probes } = collectDrafts(t.db, new Date("2026-11-08T09:00:00.000Z"), (m) => logged.push(m));
+    expect(drafts).toEqual([]);
     expect(logged).toEqual([`${first.name} failed: nope`]);
+    // The page reads the probes, so a source that fell over has to be distinguishable there from
+    // one that genuinely saw nothing -- otherwise Refresh shows a confident zero for a query that
+    // never ran.
+    expect(probes).toHaveLength(GENERATORS.length);
+    expect(probes.find((p) => p.kind === first.name)).toMatchObject({ found: 0, error: "nope" });
+    expect(probes.filter((p) => p.error).map((p) => p.kind)).toEqual([first.name]);
   });
 });
