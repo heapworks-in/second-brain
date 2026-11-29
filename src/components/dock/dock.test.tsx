@@ -10,7 +10,7 @@ const route = vi.hoisted(() => ({ path: "/inbox" }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.path, useRouter: () => ({ push }) }));
 
 const FIELD = "Ask, capture, or add a task";
-const ROWS = ["Home", "Desk, 2 waiting", "Planner", "Goals", "Review", "Insights", "Log", "Inbox, 3 waiting", "Projects", "Areas", "Resources", "People", "Trackers", "Activity", "Library", "Archive", "Settings", "Help", "Search", "Capture"];
+const ROWS = ["Home", "Desk, 2 waiting", "Debrief", "Planner", "Goals", "Review", "Insights", "Log", "Inbox, 3 waiting", "Projects", "Areas", "Resources", "People", "Trackers", "Activity", "Library", "Archive", "Settings", "Help", "Search", "Capture"];
 
 /** The polls the dock inherited from the sidebar, plus capture and the link it watches. */
 function stubFetch(itemStatus = "pending") {
@@ -204,6 +204,7 @@ describe("Dock", () => {
     expect(Array.from(sheet.querySelectorAll("a")).map((a) => a.textContent)).toEqual([
       expect.stringContaining("Home"),
       expect.stringContaining("Desk"),
+      expect.stringContaining("Debrief"),
       expect.stringContaining("Goals"),
       expect.stringContaining("Review"),
       expect.stringContaining("Insights"),

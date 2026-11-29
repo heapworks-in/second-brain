@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStor
 import { usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import {
+  ChatText,
   Archive,
   ArrowsClockwise,
   Ruler,
@@ -48,6 +49,7 @@ const NARROW = "(max-width: 719px)";
 const ICONS: Record<IconName, Glyph> = {
   home: House,
   desk: ClipboardText,
+  debrief: ChatText,
   insight: Lightbulb,
   settings: Gear,
   planner: CalendarCheck,

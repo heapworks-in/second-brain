@@ -20,12 +20,14 @@ import {
   Table,
   Lightbulb,
   type LucideIcon,
+  MessageSquareText,
 } from "lucide-react";
 import type { IconName } from "./nav";
 
 const ICONS: Record<IconName, LucideIcon> = {
   home: House,
   desk: ClipboardList,
+  debrief: MessageSquareText,
   insight: Lightbulb,
   settings: Settings,
   planner: CalendarCheck,

@@ -1,4 +1,4 @@
-export type IconName = "insight" | "home" | "planner" | "inbox" | "goal" | "review" | "log" | "project" | "area" | "resource" | "people" | "activity" | "library" | "archive" | "search" | "capture" | "help" | "desk" | "settings" | "tracker";
+export type IconName = "debrief" | "insight" | "home" | "planner" | "inbox" | "goal" | "review" | "log" | "project" | "area" | "resource" | "people" | "activity" | "library" | "archive" | "search" | "capture" | "help" | "desk" | "settings" | "tracker";
 
 export interface NavItem {
   href: string;
@@ -15,6 +15,10 @@ export const NAV_ITEMS: NavItem[] = [
   // "desK": `g d` belongs to the Planner, and the desk earns a place beside it — Home is the
   // quick view of everything, this is where things get decided.
   { href: "/desk", label: "Desk", shortcut: "g k", icon: "desk", badge: "desk", section: "brain" },
+  // Next to the Desk because it is the other half of the same loop: the desk is what this
+  // machine noticed, the debrief is the work it cannot see -- a job on another laptop, whose
+  // data cannot leave it, recounted by the only channel that is allowed to cross.
+  { href: "/debrief", label: "Debrief", shortcut: "g f", icon: "debrief", section: "brain" },
   { href: "/planner", label: "Planner", shortcut: "g d", icon: "planner", section: "brain" },
   { href: "/goals", label: "Goals", shortcut: "g g", icon: "goal", section: "brain" },
   { href: "/review", label: "Review", shortcut: "g w", icon: "review", section: "brain" },
