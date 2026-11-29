@@ -74,8 +74,8 @@ Usage: scripts/brain.sh <command>
   release-audio    run design's audio-release pass right now, rather than waiting for
                    tonight's backup job to get to it
   set-data-dir <path>
-                   move everything in the data directory to <path>, point both launch
-                   agents at it, and restart -- no reinstall, no rebuild, no re-download
+                   copy the data directory there, verify every byte, repoint and restart,
+                   then remove the old copy -- no reinstall, no rebuild, no re-download
   prepare          everything setup does except building the app and installing its own
                    launch agent -- bootstrap plus fetch-assets, in that order
   bootstrap        just what the server needs before it can boot (data dirs, auth token).
@@ -898,23 +898,30 @@ cmd_set_data_dir() {
   [ -f "$PLIST" ] || fail "no launch agent installed yet. For a first setup, run: SB_DATA_DIR=$new_dir scripts/brain.sh setup"
   local old_dir="$DATA_DIR"
   [ "$new_dir" = "$old_dir" ] && fail "already the data directory: $new_dir"
-  [ -e "$new_dir" ] && fail "refusing: $new_dir already exists. Choose a path that does not exist yet, or move it out of the way first."
+  # An empty directory is fine and is what you get from making a folder on an external disk
+  # first; anything already in it is not, because this cannot tell your files from its own.
+  if [ -e "$new_dir" ] && [ -n "$(ls -A "$new_dir" 2>/dev/null || true)" ]; then
+    fail "refusing: $new_dir already has something in it. Choose an empty directory or a path that does not exist yet."
+  fi
+  require_node
 
-  say "stopping the server before moving anything"
+  local old_existed=0
+  [ -d "$old_dir" ] && old_existed=1
+
+  say "stopping the server before copying anything"
   cmd_stop
 
-  # Recorded, not inferred, the same discipline cmd_restore's own db_moved uses: `moved` is the
+  # Recorded, not inferred, the same discipline cmd_restore's own db_moved uses: `copied` is the
   # one thing that decides which directory the failure trap below restarts against -- set the
-  # instant the move itself succeeds, never re-derived later by asking the filesystem what's
-  # where. Without this, a failure after a successful move (writing the plist, say) would restart
-  # the server pointed at $old_dir, which the mv just emptied out from under it.
-  local moved=0 restarted=0
+  # instant the copy is verified and in place, never re-derived later by asking the filesystem
+  # what's where.
+  local copied=0 restarted=0
   set_data_dir_failed() {
     local ec=$?
     set +e
     if [ "$restarted" != 1 ]; then
       say "set-data-dir did not finish; restarting the server so it isn't left down"
-      if [ "$moved" = 1 ]; then set_data_dir_vars "$new_dir"; else set_data_dir_vars "$old_dir"; fi
+      if [ "$copied" = 1 ]; then set_data_dir_vars "$new_dir"; else set_data_dir_vars "$old_dir"; fi
       write_plist
       [ -f "$HELPER_PLIST" ] && write_helper_plist
       cmd_start --no-open
@@ -924,14 +931,18 @@ cmd_set_data_dir() {
   trap set_data_dir_failed EXIT
 
   mkdir -p "$(dirname "$new_dir")"
-  if [ -d "$old_dir" ]; then
-    say "moving $old_dir to $new_dir"
-    mv "$old_dir" "$new_dir"
-    moved=1
-    ok "data moved to $new_dir"
+  if [ "$old_existed" = 1 ]; then
+    # Copy, read back, verify, and only then rename into place -- never `mv`. Across volumes,
+    # which is the usual reason to move 6.8 GB of models at all, `mv` is a copy and a delete with
+    # nothing checking in between: interrupt it and the data is partly in two places with no way
+    # to tell which files arrived. Nothing is removed until the server is up on the new location.
+    cd "$ROOT"
+    npx tsx src/scripts/move-data.ts "$old_dir" "$new_dir" \
+      || fail "the copy did not finish. Nothing was moved -- your data is still at $old_dir."
+    copied=1
   else
     mkdir -p "$new_dir"
-    moved=1
+    copied=1
     say "nothing at $old_dir yet; created $new_dir fresh"
   fi
 
@@ -942,7 +953,41 @@ cmd_set_data_dir() {
   restarted=1
 
   trap - EXIT
+
+  # Only now, with a verified copy and a server serving from it, does the old one go. Guarded
+  # against the paths that would turn a tidy-up into a catastrophe.
+  if [ "$old_existed" = 1 ]; then
+    case "$old_dir" in
+      ""|"/"|"$HOME"|"$HOME/") fail "refusing to remove $old_dir; the new copy is in place at $new_dir" ;;
+    esac
+    [ -d "$new_dir" ] || fail "refusing to remove $old_dir: $new_dir is not there"
+    local freed
+    freed="$(du -sh "$old_dir" 2>/dev/null | cut -f1 || true)"
+    rm -rf "$old_dir"
+    ok "removed the old copy at $old_dir${freed:+ (${freed} freed)}"
+  fi
+
+  # Everything that reads the data directory takes it from the plists -- except anything holding
+  # the default path directly, which includes an app installed from the dmg and any shell that
+  # exported SB_DATA_DIR once and forgot. A symlink there costs nothing and keeps all of them
+  # working; it is only ever laid down over a path that is free or already a link of ours.
+  local default_dir="$HOME/Library/Application Support/second-brain"
+  if [ "$new_dir" != "$default_dir" ] && { [ ! -e "$default_dir" ] || [ -L "$default_dir" ]; }; then
+    rm -f "$default_dir"
+    ln -s "$new_dir" "$default_dir"
+    say "$default_dir now points at $new_dir"
+  fi
+
   ok "data directory is now $new_dir"
+  # The helper is granted Accessibility by path, so moving it revokes the grant in the only way
+  # macOS has of saying so: silently.
+  if [ -x "$HELPER_BIN" ]; then
+    say "re-add the activity helper in System Settings > Privacy & Security > Accessibility:"
+    say "  $HELPER_BIN"
+  fi
+  case "$new_dir" in
+    /Volumes/*) say "note: $new_dir is on a mounted volume -- the app cannot start at login without it" ;;
+  esac
 }
 
 # Resolves $1 (a bare filename or an absolute path) against the backups directory and refuses
