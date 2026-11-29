@@ -50,6 +50,48 @@ describe("verifyClaims", () => {
     expect(only("Priya owns the rollback plan [1].").dropped).toBe(0);
   });
 
+  /** The failure this file could not see: every figure matches, every name is present, the
+   *  overlap is near total, and the sentence says the opposite of the note it cites. */
+  it("drops a sentence that denies what its source states", () => {
+    const out = only("Priya does not own the rollback plan [1].");
+    expect(out.dropped).toBe(1);
+    expect(out.claims[0].reason).toBe("negation-not-in-source");
+    expect(out.text).toBe("");
+  });
+
+  it("catches the contraction too, since an apostrophe is not evidence", () => {
+    expect(only("Priya doesn't own the rollback plan [1].").claims[0].reason).toBe("negation-not-in-source");
+    expect(only("Priya isn\u2019t signing off the rollback plan [1].").claims[0].reason).toBe("negation-not-in-source");
+  });
+
+  it("allows a denial the source actually makes", () => {
+    const sources = [{ excerpt: "Rollback. Priya does not own the rollback plan; the platform team does." }];
+    const out = verifyClaims("Priya does not own the rollback plan [1].", sources);
+    expect(out.dropped).toBe(0);
+  });
+
+  /** The limit, stated rather than discovered later: dropping a negation the source makes is the
+   *  same lie the other way up, and this check cannot see it. */
+  it("does not catch a sentence that drops the source's own negation", () => {
+    const sources = [{ excerpt: "Rollback. Priya does not own the rollback plan; the platform team does." }];
+    expect(verifyClaims("Priya owns the rollback plan [1].", sources).dropped).toBe(0);
+  });
+
+  /** Measured on the real eval seed: 12 of 13 dropped sentences were refused for a capitalised
+   *  connective, not a name. The check was deleting roughly one true sentence in six. */
+  it("does not read a sentence-opening connective as a name", () => {
+    for (const opener of ["Additionally", "Instead", "Regarding", "Finally", "Specifically"]) {
+      const out = only(`${opener}, the freeze lifts once the audit finishes [1].`);
+      expect(out.claims[0].reason, opener).toBeUndefined();
+    }
+  });
+
+  /** The hole that has to stay shut while the above is open: an invented owner in first position
+   *  is exactly where a model puts one. */
+  it("still catches an invented name in the position a connective would sit", () => {
+    expect(only("Dmitri owns the rollback plan [1].").claims[0].reason).toBe("name-not-in-source");
+  });
+
   it("drops a sentence that is not about the source it cites", () => {
     // Cites a real source, states something from entirely elsewhere, and carries no figure and no
     // name to catch it. The overlap floor is all that stands between this and the reader.

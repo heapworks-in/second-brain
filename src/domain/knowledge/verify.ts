@@ -54,6 +54,8 @@ export type Refusal =
   | "figure-not-in-source"
   /** Names somebody or something the cited source does not mention. */
   | "name-not-in-source"
+  /** Denies something the cited source never denies. */
+  | "negation-not-in-source"
   /** Not about the cited source at all. */
   | "not-in-source";
 
@@ -135,6 +137,17 @@ const OPENERS = new Set([
   "his", "her", "there", "here", "a", "an", "and", "but", "if", "in", "on", "at", "for", "as",
   "no", "not", "both", "each", "all", "one", "two", "three", "every", "most", "some", "nothing",
   "you", "your", "i", "my", "when", "where", "while", "after", "before", "during", "since", "so",
+  // The connectives a model opens its second sentence with. Measured, not guessed: across the 50
+  // questions in the eval seed, 12 of 13 dropped sentences were refused as "name-not-in-source"
+  // and the name was Additionally, Instead, Regarding, Finally, Specifically, First or Last. The
+  // check was deleting true sentences at a rate of roughly one in six, for a capital letter that
+  // names nobody. None of these is anyone's name, which is what keeps the Dmitri hole shut.
+  "additionally", "also", "alternatively", "although", "altogether", "besides", "consequently",
+  "conversely", "currently", "elsewhere", "finally", "firstly", "furthermore", "generally",
+  "however", "importantly", "instead", "lastly", "meanwhile", "moreover", "nevertheless",
+  "nonetheless", "notably", "otherwise", "overall", "previously", "recently", "regarding",
+  "regardless", "secondly", "separately", "similarly", "specifically", "therefore", "together",
+  "typically", "ultimately", "first", "last", "next", "then", "together", "beyond", "despite",
 ]);
 
 /**
@@ -149,6 +162,42 @@ const names = (sentence: string): string[] =>
     .split(/\s+/)
     .map((w) => w.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""))
     .filter((w, i) => /^[A-Z][\p{L}'-]{2,}$/u.test(w) && !(i === 0 && OPENERS.has(w.toLowerCase())));
+
+/**
+ * Negation cues, which are the one way a sentence can reuse every word of its source and mean the
+ * opposite.
+ *
+ * "Priya does not own the rollback plan [1]" passed all three checks above against a source
+ * saying she does: every figure matches, every name is present, and the overlap is near total --
+ * because `not` is three letters of grammar and the checks above are about content. A reader is
+ * handed a cited, confident reversal of their own note, which is worse than an invention they
+ * might doubt.
+ *
+ * The rule is one-way on purpose: a negation in the sentence that the cited span does not make is
+ * refused, and a sentence that drops a negation the source *does* make is not caught. The reverse
+ * rule cannot be had this cheaply -- one "not" anywhere in a long excerpt would refuse every
+ * positive sentence about it, and a verifier that cries wolf gets the whole answer path switched
+ * off. Half of a dangerous pair, caught for nothing, is the trade this file keeps making.
+ */
+const NEGATIONS = new Set([
+  "not", "no", "never", "neither", "nor", "none", "nobody", "nothing", "cannot", "without",
+  "unable",
+  // Spelled out rather than matched by a trailing "nt", which would also catch important,
+  // different, consistent, component and most of an English paragraph.
+  "dont", "doesnt", "didnt", "isnt", "arent", "wasnt", "werent", "hasnt", "havent", "hadnt",
+  "cant", "wont", "wouldnt", "shouldnt", "couldnt", "aint",
+]);
+
+/** `isn't`, `isn\u2019t` and `is not` are the same claim; an apostrophe is not evidence, so it is
+ * removed rather than split on -- splitting leaves "isn" and "t", which are not words anyone can
+ * put in a list. */
+function negationsIn(text: string): string[] {
+  return bare(text)
+    .toLowerCase()
+    .replace(/[\u2019']/g, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => NEGATIONS.has(w));
+}
 
 /** How much of a word has to match the source's for the two to count as the same word. */
 const STEM = 4;
@@ -211,6 +260,10 @@ function judge(sentence: string, sources: { excerpt: string }[]): Claim {
     if (!present(name, tokens, stems)) {
       return { text: sentence, cites, supported: false, reason: "name-not-in-source" };
     }
+  }
+
+  if (negationsIn(sentence).length > 0 && negationsIn(haystack).length === 0) {
+    return { text: sentence, cites, supported: false, reason: "negation-not-in-source" };
   }
 
   const content = contentWords(sentence);
