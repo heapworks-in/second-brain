@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { makeTestDb, type TestDb } from "@/test/db";
-import { openThreads, recordDebrief, MEMORY_DAYS } from "./store";
+import { getDebrief, latestPrep, openThreads, recordDebrief, savePrep, MEMORY_DAYS } from "./store";
 import type { Debriefed } from "./extract";
 
 const NOW = new Date("2026-11-29T18:00:00.000Z");
@@ -14,6 +14,7 @@ function debriefed(items: Partial<Debriefed["items"][number]>[], settled: string
   return {
     update: "",
     settled,
+    upcoming: [],
     items: items.map((i) => ({ kind: "waiting", what: "a thing", person: null, by: null, draft: "", times: 1, since: null, ...i })),
   };
 }
@@ -86,6 +87,28 @@ describe("debrief memory", () => {
       now: days(1),
     });
     expect(openThreads(t.db, NOW)).toEqual([]);
+  });
+
+  /** Briefings are written minutes after the day they came out of, so they are stored on their
+   *  own rather than folded back into it. */
+  it("keeps a briefing against the day it was prepared from", () => {
+    const row = recordDebrief(t.db, { account: "a", result: debriefed([]), now: days(1) });
+    savePrep(t.db, row.id, [{ meeting: "ORR review at ten with Sam", opener: "Let us get it signed off.", lines: [] }]);
+    expect(getDebrief(t.db, row.id)?.account).toBe("a");
+    expect(latestPrep(t.db)[0].meeting).toBe("ORR review at ten with Sam");
+  });
+
+  /** The newest, not "the ones still ahead": nothing here resolves "ten tomorrow" to an hour, so
+   *  the next debrief replacing them is the only expiry that cannot be wrong. */
+  it("shows the newest day's briefings and forgets the one before", () => {
+    const first = recordDebrief(t.db, { account: "a", result: debriefed([]), now: days(2) });
+    savePrep(t.db, first.id, [{ meeting: "yesterday's review", opener: "", lines: [] }]);
+    recordDebrief(t.db, { account: "b", result: debriefed([]), now: days(1) });
+    expect(latestPrep(t.db)).toEqual([]);
+  });
+
+  it("has no briefings to show before anybody has said anything", () => {
+    expect(latestPrep(t.db)).toEqual([]);
   });
 
   it("survives a row it cannot parse rather than losing the whole memory", () => {

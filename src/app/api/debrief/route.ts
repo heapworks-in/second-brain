@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { EmptyDebrief, extractDebrief } from "@/domain/debrief/extract";
-import { openThreads, recordDebrief } from "@/domain/debrief/store";
+import { latestPrep, openThreads, recordDebrief } from "@/domain/debrief/store";
 import { createTask } from "@/domain/tasks";
 import { findOrCreateActor } from "@/domain/people";
 import { getChatProvider } from "@/providers/chat";
@@ -24,7 +24,10 @@ const Keep = z.object({
  *  is worth mentioning tonight. */
 export async function GET(): Promise<Response> {
   try {
-    return NextResponse.json({ threads: openThreads(getDb()) });
+    const db = getDb();
+    // The briefings come back too: at nine in the morning this page is not an input at all, it is
+    // the thing you read on the way to the room.
+    return NextResponse.json({ threads: openThreads(db), prep: latestPrep(db) });
   } catch (err) {
     return errorResponse(err);
   }
@@ -52,8 +55,10 @@ export async function POST(req: Request): Promise<Response> {
     const debriefed = await extractDebrief(chat, parsed.data.account, now, openThreads(db, now));
     // Stored after the read, not before: a debrief that could not be read is not a day's record,
     // and a row carrying no items would still be remembered as a day on which nothing was owed.
-    recordDebrief(db, { account: parsed.data.account, result: debriefed, now });
-    return NextResponse.json(debriefed);
+    const row = recordDebrief(db, { account: parsed.data.account, result: debriefed, now });
+    // The id goes back so the page can ask for the briefings as a second pass, which is the slow
+    // half and has no business holding up the drafts.
+    return NextResponse.json({ ...debriefed, debriefId: row.id });
   } catch (err) {
     if (err instanceof EmptyDebrief) return NextResponse.json({ error: err.message }, { status: 400 });
     return errorResponse(err);

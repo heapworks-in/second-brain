@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, ClipboardCopy, History, Loader2, Mic, Send, Square } from "lucide-react";
+import { Check, ClipboardCopy, History, Loader2, Mic, Send, Square, Users } from "lucide-react";
 import type { Debriefed, DebriefedItem } from "@/domain/debrief/extract";
 import { KIND_INTENT } from "@/domain/debrief/extract";
+import type { MeetingPrep } from "@/domain/debrief/prep";
+import { PREP_INTENT } from "@/domain/debrief/prep";
 import type { Thread } from "@/domain/debrief/store";
 import { clock, useDictation } from "./debrief/use-dictation";
 import { Button, PageHeader } from "./ui";
@@ -27,6 +29,8 @@ export function DebriefScreen() {
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Debriefed | null>(null);
   const [threads, setThreads] = useState<Thread[]>([]);
+  const [prep, setPrep] = useState<MeetingPrep[]>([]);
+  const [prepping, setPrepping] = useState(false);
 
   // Spoken text joins what is already in the box rather than replacing it: a dictation in two
   // goes, or a line typed and then a sentence said, is a normal way to use this.
@@ -44,7 +48,9 @@ export function DebriefScreen() {
       try {
         const res = await fetch("/api/debrief", { cache: "no-store" });
         if (!res.ok || cancelled) return;
-        setThreads(((await res.json()) as { threads: Thread[] }).threads);
+        const body = (await res.json()) as { threads: Thread[]; prep: MeetingPrep[] };
+        setThreads(body.threads);
+        setPrep(body.prep);
       } catch {
         /* the page is still usable with no memory shown */
       }
@@ -55,6 +61,23 @@ export function DebriefScreen() {
     };
   }, [reread]);
 
+  const brief = useCallback(async (debriefId: number) => {
+    setPrepping(true);
+    setPrep([]);
+    try {
+      const res = await fetch("/api/debrief/prep", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ debriefId }),
+      });
+      if (res.ok) setPrep(((await res.json()) as { meetings: MeetingPrep[] }).meetings);
+    } catch {
+      /* the day is still answered; only the briefings are missing */
+    } finally {
+      setPrepping(false);
+    }
+  }, []);
+
   const read = useCallback(async () => {
     setBusy(true);
     setError(null);
@@ -64,19 +87,23 @@ export function DebriefScreen() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ account }),
       });
-      const body = (await res.json()) as Debriefed & { error?: string };
+      const body = (await res.json()) as Debriefed & { debriefId?: number; error?: string };
       if (!res.ok) {
         setError(body.error ?? "That did not go through");
         return;
       }
       setResult(body);
       setReread((n) => n + 1);
+      // The briefings are their own request. They take as long again as the day did, and holding
+      // the drafts back for them would mean staring at nothing for forty seconds instead of
+      // reading for twenty.
+      if (body.upcoming.length > 0 && body.debriefId) void brief(body.debriefId);
     } catch {
       setError("That did not go through");
     } finally {
       setBusy(false);
     }
-  }, [account]);
+  }, [account, brief]);
 
   const recording = dictation.state === "recording";
   const reading = dictation.state === "reading";
@@ -122,6 +149,8 @@ export function DebriefScreen() {
         {(error || dictation.error) && <p className="m-0 text-[12.5px] text-danger">{error ?? dictation.error}</p>}
       </div>
 
+      {(prep.length > 0 || prepping) && <Tomorrow meetings={prep} busy={prepping} />}
+
       {result && <Readout result={result} />}
     </div>
   );
@@ -157,6 +186,39 @@ function Memory({ threads }: { threads: Thread[] }) {
             </div>
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+/** What you walk into tomorrow with.
+ *
+ *  Above the day's own readout, and still here in the morning, because by then the day it came
+ *  out of is finished and this is the only part of the page that is still work. */
+function Tomorrow({ meetings, busy }: { meetings: MeetingPrep[]; busy: boolean }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="m-0 micro flex items-center gap-1.5">
+        {busy ? <Loader2 className="size-3 animate-spin" aria-hidden /> : <Users className="size-3" aria-hidden />}
+        {busy ? "Reading what is coming" : "What you walk in with"}
+      </h2>
+      <div className="grid gap-1.5 lg:grid-cols-2">
+        {meetings.map((meeting, i) => (
+          <div key={`${meeting.meeting}-${i}`} className="pane px-3.5 py-3 flex flex-col gap-2.5">
+            <p className="m-0 text-[13.5px] font-medium leading-snug">{meeting.meeting}</p>
+            {meeting.opener && <Copyable text={meeting.opener} />}
+            {meeting.lines.length > 0 && (
+              <ul className="m-0 p-0 list-none flex flex-col gap-1.5">
+                {meeting.lines.map((line, j) => (
+                  <li key={j} className="flex gap-2 text-[13px] leading-snug">
+                    <span className="font-mono text-[10.5px] text-fg-faint shrink-0 w-10 pt-px">{PREP_INTENT[line.kind].label}</span>
+                    <span>{line.text}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
       </div>
     </section>
   );

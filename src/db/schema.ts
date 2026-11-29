@@ -871,6 +871,10 @@ export const debriefs = sqliteTable(
     account: text("account").notNull(),
     /** The extraction, as `Extracted`: items, the day's update, and who it settled. */
     result: text("result").notNull().default("{}"),
+    /** The briefings for whatever the day said was still ahead, as `MeetingPrep[]`. Its own column
+     * rather than a field of `result`, because it is written in a second pass minutes later and a
+     * read-modify-write of somebody's day to add it is a race for no reason. */
+    prep: text("prep").notNull().default("[]"),
     createdAt: text("created_at").notNull(),
   },
   (t) => [index("debriefs_at_idx").on(t.at)],

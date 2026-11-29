@@ -225,6 +225,13 @@
       "when": 1795970145713,
       "tag": "0031_wild_apocalypse",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1795974825616,
+      "tag": "0032_sloppy_ender_wiggin",
+      "breakpoints": true
     }
   ]
 }

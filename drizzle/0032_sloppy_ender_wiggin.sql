@@ -1,0 +1,1 @@
+ALTER TABLE `debriefs` ADD `prep` text DEFAULT '[]' NOT NULL;

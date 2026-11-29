@@ -61,6 +61,17 @@ export const Extracted = z.object({
    *  thing that got done would keep arriving as context for three weeks and the drafts would
    *  keep escalating about work nobody is waiting for any more. */
   settled: z.array(z.string()).default([]),
+  /** Anything the account said is still ahead, one line each, in the words it was said in. A
+   *  debrief is given at the end of a day, which is also the only moment somebody will say out
+   *  loud what tomorrow holds -- and prep is worth nothing written the morning of.
+   *
+   *  Flat strings, and this is not a style preference: asked for `{title, when, who[]}` objects
+   *  this field took the extraction from eighteen seconds to a four-minute timeout, every time,
+   *  because an array of objects carrying their own arrays is the one shape the grammar lets the
+   *  model loop inside. It is the same lesson as the one above about five parallel arrays, and it
+   *  cost the same afternoon twice. The line is what a person would say -- "ORR review at ten
+   *  with Sam and Priya" -- and everything downstream reads it as that. */
+  upcoming: z.array(z.string()).default([]),
 });
 export type Extracted = z.infer<typeof Extracted>;
 
@@ -78,6 +89,7 @@ export interface Debriefed {
   items: DebriefedItem[];
   update: string;
   settled: string[];
+  upcoming: string[];
 }
 
 const SYSTEM = [
@@ -110,6 +122,11 @@ const SYSTEM = [
   "something standing open for a week is more urgent than something raised today, and its draft should say",
   "what has changed since it was last asked. Put in `settled` the name of anybody whose open thread this",
   "day closed, so tomorrow stops chasing them.",
+  "",
+  "If the account says anything is still ahead — a meeting, a review, a call — put one line in",
+  "`upcoming` for each, in the words they used, with the time and the names they gave:",
+  "\"ORR review at ten tomorrow with Sam and Priya\". Never a date you worked out yourself, and",
+  "never something that has already happened — that one is a `did`.",
   "",
   "Then write `update`: the status update for this day, as they would post it. Lead with what moved,",
   "name what is blocked, and say what is next. No preamble, no bullet characters, no headings.",
@@ -160,6 +177,7 @@ export async function extractDebrief(chat: ChatProvider, account: string, now: D
   return {
     update: parsed.update.trim(),
     settled: parsed.settled.map((n) => n.trim()).filter(Boolean),
+    upcoming: parsed.upcoming.map((m) => m.trim()).filter(Boolean),
     // A draft on a kind nobody is waiting on is the model filling a field because the field is
     // there. Dropped rather than shown: a message with no recipient is something to read, puzzle
     // over, and not send.

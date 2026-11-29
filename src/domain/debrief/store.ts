@@ -1,7 +1,8 @@
-import { desc, gte } from "drizzle-orm";
+import { desc, eq, gte } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { debriefs, type Debrief } from "@/db/schema";
 import { Extracted, isOpenKind, key, type OpenKind } from "./extract";
+import type { MeetingPrep } from "./prep";
 
 /**
  * What earlier debriefs still know.
@@ -46,7 +47,36 @@ function parse(row: Debrief): Extracted {
   } catch {
     // A row written by an older shape, or half-written. It contributes nothing rather than
     // taking the whole memory down with it.
-    return { items: [], update: "", settled: [] };
+    return { items: [], update: "", settled: [], upcoming: [] };
+  }
+}
+
+export function getDebrief(db: DB, id: number): Debrief | undefined {
+  return db.select().from(debriefs).where(eq(debriefs.id, id)).get();
+}
+
+/** The briefings, once the second pass has written them. */
+export function savePrep(db: DB, id: number, meetings: MeetingPrep[]): void {
+  db.update(debriefs).set({ prep: JSON.stringify(meetings) }).where(eq(debriefs.id, id)).run();
+}
+
+/**
+ * The most recent debrief's briefings -- what the page shows when you arrive in the morning
+ * having said nothing yet.
+ *
+ * The newest, not "the ones still ahead". Nothing here resolves "ten tomorrow" to an hour, so
+ * nothing here can know a meeting has passed; the next debrief replaces these, which is the only
+ * expiry that cannot be wrong. A briefing for a meeting you have already had is a briefing you
+ * ignore, and that costs a glance. One that vanished at the wrong hour costs the meeting.
+ */
+export function latestPrep(db: DB): MeetingPrep[] {
+  const row = db.select().from(debriefs).orderBy(desc(debriefs.at), desc(debriefs.id)).limit(1).get();
+  if (!row) return [];
+  try {
+    const parsed: unknown = JSON.parse(row.prep);
+    return Array.isArray(parsed) ? (parsed as MeetingPrep[]) : [];
+  } catch {
+    return [];
   }
 }
 
