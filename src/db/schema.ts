@@ -849,3 +849,30 @@ export const observations = sqliteTable(
   ],
 );
 export type Observation = typeof observations.$inferSelect;
+
+/**
+ * One debrief: the account somebody gave of a working day, and what was read out of it.
+ *
+ * Kept because of the same constraint the surface exists for. The work is on a laptop whose data
+ * cannot leave it, so these rows are the only record of that work there will ever be -- and
+ * without them every debrief is read cold, which means the second chase reads exactly like the
+ * first and the thing standing open for a fortnight sounds like the thing raised this afternoon.
+ *
+ * No TTL, unlike `observations`. That rule is for text this machine captured off a screen without
+ * being asked; this is a person deliberately writing down their own day, which is a journal entry
+ * and theirs to delete.
+ */
+export const debriefs = sqliteTable(
+  "debriefs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    at: text("at").notNull(),
+    /** The account as it was given -- spoken and transcribed, or typed. */
+    account: text("account").notNull(),
+    /** The extraction, as `Extracted`: items, the day's update, and who it settled. */
+    result: text("result").notNull().default("{}"),
+    createdAt: text("created_at").notNull(),
+  },
+  (t) => [index("debriefs_at_idx").on(t.at)],
+);
+export type Debrief = typeof debriefs.$inferSelect;

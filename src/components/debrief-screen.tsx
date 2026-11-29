@@ -1,17 +1,20 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { Check, ClipboardCopy, Loader2, Send } from "lucide-react";
-import type { Debriefed, DebriefItem } from "@/domain/debrief/extract";
+import { useCallback, useEffect, useState } from "react";
+import { Check, ClipboardCopy, History, Loader2, Mic, Send, Square } from "lucide-react";
+import type { Debriefed, DebriefedItem } from "@/domain/debrief/extract";
 import { KIND_INTENT } from "@/domain/debrief/extract";
+import type { Thread } from "@/domain/debrief/store";
+import { clock, useDictation } from "./debrief/use-dictation";
 import { Button, PageHeader } from "./ui";
 
 /**
  * Say what happened; get back what it left owing, written.
  *
- * The input is a box because the work it is about happens on a different machine, one whose data
- * cannot leave it. No adaptor can reach that laptop, so the only honest channel is the person,
- * and the only thing worth asking of them is ninety seconds of plain speech at the end of a day.
+ * The input is a microphone because the work it is about happens on a different machine, one
+ * whose data cannot leave it. No adaptor can reach that laptop, so the only honest channel is the
+ * person, and the only thing worth asking of them is ninety seconds of plain speech at the end of
+ * a day -- which is a thing somebody does, where typing it is a thing somebody means to do.
  *
  * What comes back is deliberately not a list. A list is what this system already produced too
  * much of -- the desk noticed eleven kinds of thing and asked about all of them, and across 810
@@ -23,6 +26,34 @@ export function DebriefScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Debriefed | null>(null);
+  const [threads, setThreads] = useState<Thread[]>([]);
+
+  // Spoken text joins what is already in the box rather than replacing it: a dictation in two
+  // goes, or a line typed and then a sentence said, is a normal way to use this.
+  const dictation = useDictation(
+    useCallback((text: string) => setAccount((prior) => (prior.trim() ? `${prior.trim()} ${text}` : text)), []),
+  );
+
+  // Bumped after a read, because this debrief is now part of the memory and may have closed a
+  // thread that was open a minute ago.
+  const [reread, setReread] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const res = await fetch("/api/debrief", { cache: "no-store" });
+        if (!res.ok || cancelled) return;
+        setThreads(((await res.json()) as { threads: Thread[] }).threads);
+      } catch {
+        /* the page is still usable with no memory shown */
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [reread]);
 
   const read = useCallback(async () => {
     setBusy(true);
@@ -39,6 +70,7 @@ export function DebriefScreen() {
         return;
       }
       setResult(body);
+      setReread((n) => n + 1);
     } catch {
       setError("That did not go through");
     } finally {
@@ -46,12 +78,17 @@ export function DebriefScreen() {
     }
   }, [account]);
 
+  const recording = dictation.state === "recording";
+  const reading = dictation.state === "reading";
+
   return (
     <div className="w-full max-w-[76rem] mx-auto px-6 lg:px-8 pt-8 flex flex-col gap-6">
       <PageHeader
         title="Debrief"
         meta="What happened today. Say it the way you would say it out loud — this reads it, not grades it."
       />
+
+      {threads.length > 0 && <Memory threads={threads} />}
 
       <div className="flex flex-col gap-2">
         <textarea
@@ -62,19 +99,66 @@ export function DebriefScreen() {
           placeholder="Stood up at 9. Told Priya I'd get her the rollback doc by Thursday. Still waiting on Sam for the ORR sign-off — second time I've asked. Shipped the migration behind the flag."
           className="pane w-full resize-y px-3.5 py-3 text-[13.5px] leading-relaxed focus-ring"
         />
-        <div className="flex items-center gap-3">
-          <Button variant="primary" icon={busy ? Loader2 : Send} disabled={busy || !account.trim()} onClick={() => void read()}>
+        <div className="flex items-center gap-3 flex-wrap">
+          {dictation.supported && (
+            <Button
+              variant={recording ? "danger" : "secondary"}
+              icon={reading ? Loader2 : recording ? Square : Mic}
+              disabled={reading || busy}
+              onClick={() => (recording ? dictation.stop() : dictation.start())}
+            >
+              {reading ? "Writing it down" : recording ? `Stop · ${clock(dictation.seconds)}` : "Say it"}
+            </Button>
+          )}
+          <Button variant="primary" icon={busy ? Loader2 : Send} disabled={busy || recording || !account.trim()} onClick={() => void read()}>
             {busy ? "Reading it" : "Read my day"}
           </Button>
           <span className="text-[12px] text-fg-faint">
-            Nothing from your work machine is involved — this is your account of it, on your own machine.
+            {recording
+              ? "Talking. The audio is read on this machine and deleted straight after."
+              : "Nothing from your work machine is involved — this is your account of it, on your own machine."}
           </span>
         </div>
-        {error && <p className="m-0 text-[12.5px] text-danger">{error}</p>}
+        {(error || dictation.error) && <p className="m-0 text-[12.5px] text-danger">{error ?? dictation.error}</p>}
       </div>
 
       {result && <Readout result={result} />}
     </div>
+  );
+}
+
+/** What earlier days left open, before anything is said tonight.
+ *
+ *  Shown rather than kept behind the model, for two reasons. Memory that only surfaces inside a
+ *  draft is memory nobody can check -- and this is also the list of what is worth mentioning
+ *  tonight, which is the hardest part of giving a debrief from a standing start. */
+function Memory({ threads }: { threads: Thread[] }) {
+  return (
+    <section className="flex flex-col gap-1.5">
+      <h2 className="m-0 micro flex items-center gap-1.5">
+        <History className="size-3" aria-hidden />
+        Still open from earlier days
+      </h2>
+      <div className="grid gap-1.5 lg:grid-cols-2">
+        {threads.map((thread) => {
+          const last = thread.mentions[thread.mentions.length - 1];
+          return (
+            <div key={`${thread.kind}-${thread.person}`} className="pane px-3.5 py-2.5 flex flex-col gap-1">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] text-fg-faint">{KIND_INTENT[thread.kind].label}</span>
+                <span className="text-[11px] text-fg-muted">{thread.person}</span>
+                <span className="flex-1" />
+                <span className="text-[11px] text-warn">
+                  {thread.mentions.length > 1 ? `${thread.mentions.length}× since ` : "since "}
+                  {thread.mentions[0].at.slice(0, 10)}
+                </span>
+              </div>
+              <p className="m-0 text-[13px] leading-snug">{last.what}</p>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -115,7 +199,14 @@ function Readout({ result }: { result: Debriefed }) {
   );
 }
 
-function Line({ item }: { item: DebriefItem }) {
+/** "the third time", counted over the rows rather than asked of the model -- which is the point of
+ *  keeping the rows, and also the one figure a model reliably inflates. */
+export function ordinal(n: number): string {
+  const suffix = n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
+}
+
+function Line({ item }: { item: DebriefedItem }) {
   const [kept, setKept] = useState(false);
   const [busy, setBusy] = useState(false);
   const intent = KIND_INTENT[item.kind];
@@ -147,6 +238,11 @@ function Line({ item }: { item: DebriefItem }) {
         <span className="font-mono text-[11px] text-fg-faint">{intent.label}</span>
         {item.person && <span className="text-[11px] text-fg-muted">{item.person}</span>}
         <span className="flex-1" />
+        {item.times > 1 && (
+          <span className="text-[11px] text-danger" title={item.since ? `First raised ${item.since}` : undefined}>
+            {ordinal(item.times)} time
+          </span>
+        )}
         {item.by && <span className="text-[11px] text-warn">{item.by}</span>}
       </div>
       <p className="m-0 text-[13.5px] leading-snug">{item.what}</p>

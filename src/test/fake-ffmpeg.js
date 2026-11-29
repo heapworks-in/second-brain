@@ -6,11 +6,23 @@
  * `-y -i <input> -ar 16000 -ac 1 -c:a pcm_s16le <output>`. It writes a real
  * 16 kHz mono WAV of silence at the output path so the rest of the job is
  * exercised without a codec on the machine.
+ *
+ *   SB_FAKE_FFMPEG_FAIL  exit 1 the way the real one does: a version banner and a
+ *                        build configuration first, the actual reason on the last line
  */
 
 const fs = require("node:fs");
 
 const args = process.argv.slice(2);
+
+if (process.env.SB_FAKE_FFMPEG_FAIL) {
+  process.stderr.write("ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\n");
+  process.stderr.write("  configuration: --prefix=/opt/homebrew/Cellar/ffmpeg --enable-shared --enable-pthreads\n");
+  process.stderr.write("  libavutil      61.  1.102 / 61.  1.102\n");
+  process.stderr.write(`${process.env.SB_FAKE_FFMPEG_FAIL}\n`);
+  process.exit(1);
+}
+
 const input = args[args.indexOf("-i") + 1];
 const output = args[args.length - 1];
 if (!input || !fs.existsSync(input)) {

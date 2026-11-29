@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { EmptyDebrief, extractDebrief } from "@/domain/debrief/extract";
+import { openThreads, recordDebrief } from "@/domain/debrief/store";
 import { createTask } from "@/domain/tasks";
 import { findOrCreateActor } from "@/domain/people";
 import { getChatProvider } from "@/providers/chat";
@@ -18,6 +19,17 @@ const Keep = z.object({
   owed: z.boolean().default(false),
 });
 
+/** What earlier days left open. The page asks before anything is typed, because memory that only
+ *  shows up inside a draft is memory nobody can check -- and the list is also the reminder of what
+ *  is worth mentioning tonight. */
+export async function GET(): Promise<Response> {
+  try {
+    return NextResponse.json({ threads: openThreads(getDb()) });
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
+
 /**
  * Hand over a day; get back the work it left, with the messages written.
  *
@@ -33,7 +45,14 @@ export async function POST(req: Request): Promise<Response> {
     if (!parsed.success) return NextResponse.json({ error: parsed.error.message }, { status: 400 });
     const chat = await getChatProvider();
     if (!chat) return NextResponse.json({ error: "No local model is answering, so there is nothing to read the day with" }, { status: 503 });
-    const debriefed = await extractDebrief(chat, parsed.data.account, new Date());
+    const db = getDb();
+    const now = new Date();
+    // What earlier days left open goes in with the account. Without it every debrief is read cold,
+    // and the fourth chase for the same sign-off reads exactly like the first.
+    const debriefed = await extractDebrief(chat, parsed.data.account, now, openThreads(db, now));
+    // Stored after the read, not before: a debrief that could not be read is not a day's record,
+    // and a row carrying no items would still be remembered as a day on which nothing was owed.
+    recordDebrief(db, { account: parsed.data.account, result: debriefed, now });
     return NextResponse.json(debriefed);
   } catch (err) {
     if (err instanceof EmptyDebrief) return NextResponse.json({ error: err.message }, { status: 400 });

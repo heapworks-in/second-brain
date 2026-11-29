@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ChatProvider } from "@/providers/chat";
+import type { Thread } from "./store";
 
 /**
  * Turn a spoken-aloud account of a working day into the work it implies, with the messages
@@ -25,6 +26,16 @@ import type { ChatProvider } from "@/providers/chat";
 export const DEBRIEF_KINDS = ["owed", "waiting", "did", "decided", "blocked"] as const;
 export type DebriefKind = (typeof DEBRIEF_KINDS)[number];
 
+/** The kinds that are owed to or awaited from a named person -- the ones a draft is written for,
+ *  and the only ones worth remembering between debriefs, because they are the ones that can
+ *  still be open tomorrow. */
+export const OPEN_KINDS = ["owed", "waiting"] as const satisfies readonly DebriefKind[];
+export type OpenKind = (typeof OPEN_KINDS)[number];
+
+export function isOpenKind(kind: string): kind is OpenKind {
+  return (OPEN_KINDS as readonly string[]).includes(kind);
+}
+
 export const DebriefItem = z.object({
   kind: z.enum(DEBRIEF_KINDS),
   /** The thing itself, in the person's own terms. Short enough to be a task title. */
@@ -41,12 +52,33 @@ export const DebriefItem = z.object({
 });
 export type DebriefItem = z.infer<typeof DebriefItem>;
 
-export const Debriefed = z.object({
+/** What the model is asked for. */
+export const Extracted = z.object({
   items: z.array(DebriefItem).default([]),
   /** The day, written as the update the person would otherwise have to compose tomorrow. */
   update: z.string().default(""),
+  /** Names whose open thread this day closed, so tomorrow stops chasing them. Without this a
+   *  thing that got done would keep arriving as context for three weeks and the drafts would
+   *  keep escalating about work nobody is waiting for any more. */
+  settled: z.array(z.string()).default([]),
 });
-export type Debriefed = z.infer<typeof Debriefed>;
+export type Extracted = z.infer<typeof Extracted>;
+
+/** An item with what the earlier debriefs know about it attached. Counted here rather than asked
+ *  of the model: "the third time" is arithmetic over rows, and a model that guesses it guesses
+ *  high -- which is exactly the number a person would repeat to a colleague. */
+export type DebriefedItem = DebriefItem & {
+  /** How many debriefs this thread has appeared in, today included. 1 means new. */
+  times: number;
+  /** The day it was first raised, or null when today is the first. */
+  since: string | null;
+};
+
+export interface Debriefed {
+  items: DebriefedItem[];
+  update: string;
+  settled: string[];
+}
 
 const SYSTEM = [
   "You are given a short spoken account of somebody's working day. Turn it into the work it leaves behind.",
@@ -58,51 +90,102 @@ const SYSTEM = [
   "  decided — a decision that was made, and what it rules out",
   "  blocked — something stopping them",
   "",
+  "Four fields to an item, and the grammar will not stop you putting a value in the wrong one:",
+  "  what    — the thing itself, three to eight words, as they said it. Never just a person's name.",
+  "  person  — the one name it involves, and nothing else. Null if nobody was named.",
+  "  by      — when it is due, in the words it was said in (\"Thursday\", \"end of week\"). Null if no time was given.",
+  "  draft   — the message, for `owed` and `waiting` only.",
+  "",
   "For `owed` and `waiting`, write the actual message in `draft`: what they would send that person,",
   "in plain words, two or three sentences at most, no greeting padding and no sign-off. Write it as",
   "them, in first person. For the other kinds leave `draft` empty.",
   "",
+  "Write every draft as a colleague who still needs the thing, not as a record of who is at fault.",
+  "Never count how many times it has been asked for, and never write \"as I mentioned\", \"as discussed\",",
+  "\"just following up again\" or \"per my last message\". If it has been raised before, say so once and",
+  "lightly, then give the reason it matters now — the date, the dependency, the thing it is holding up —",
+  "and offer the one thing that would unblock it. The pressure comes from the consequence, not the tone.",
+  "",
+  "An account of an earlier day may be quoted below. It is this same person on the same work, so use it:",
+  "something standing open for a week is more urgent than something raised today, and its draft should say",
+  "what has changed since it was last asked. Put in `settled` the name of anybody whose open thread this",
+  "day closed, so tomorrow stops chasing them.",
+  "",
   "Then write `update`: the status update for this day, as they would post it. Lead with what moved,",
   "name what is blocked, and say what is next. No preamble, no bullet characters, no headings.",
   "",
-  "Use only what the account says. Do not invent a name, a date, a number or a commitment that is",
-  "not in it. If the account mentions nothing of a kind, emit no items of that kind.",
+  "Use only what the account and the earlier days say. Do not invent a name, a date, a number or a",
+  "commitment that is not in them. If the account mentions nothing of a kind, emit no items of that kind.",
 ].join("\n");
+
+/** The open threads, as the model reads them: who, how long, and what was said each time. Dates
+ *  rather than "two days ago", because the prompt already says what today is and a model doing
+ *  its own subtraction gets it wrong in both directions. */
+export function threadsBlock(threads: Thread[]): string {
+  if (threads.length === 0) return "";
+  const lines = ["Still open from earlier days:"];
+  for (const thread of threads) {
+    const label = thread.kind === "owed" ? "you owe them" : "you are waiting on them";
+    lines.push(`  ${thread.person} — ${label}, first raised ${day(thread.mentions[0].at)}, in ${thread.mentions.length} earlier debrief(s):`);
+    for (const m of thread.mentions) lines.push(`    ${day(m.at)}: ${m.what}${m.by ? ` (said: ${m.by})` : ""}`);
+  }
+  return lines.join("\n");
+}
+
+function day(at: string): string {
+  return at.slice(0, 10);
+}
 
 /** Said rather than typed, so it arrives with filler, repetition and no punctuation to speak of.
  *  Trimmed only: cleaning it up is the model's job and a regex that "tidies" speech removes the
  *  hesitation that marks the thing the person is unsure about. */
-export function debriefPrompt(account: string, today: string): string {
-  return [`Today is ${today}.`, "", "The account:", account.trim()].join("\n");
+export function debriefPrompt(account: string, today: string, threads: Thread[] = []): string {
+  const memory = threadsBlock(threads);
+  return [`Today is ${today}.`, "", ...(memory ? [memory, ""] : []), "The account:", account.trim()].join("\n");
 }
 
 export class EmptyDebrief extends Error {}
 
-export async function extractDebrief(chat: ChatProvider, account: string, now: Date): Promise<Debriefed> {
+export async function extractDebrief(chat: ChatProvider, account: string, now: Date, threads: Thread[] = []): Promise<Debriefed> {
   if (!account.trim()) throw new EmptyDebrief("Nothing was said");
   const raw = await chat.structured({
     system: SYSTEM,
-    user: debriefPrompt(account, now.toISOString().slice(0, 10)),
-    schema: Debriefed,
+    user: debriefPrompt(account, now.toISOString().slice(0, 10), threads),
+    schema: Extracted,
     name: "debrief",
     description: "The work a day leaves behind, with the messages already written.",
   });
-  const parsed = Debriefed.parse(raw);
-  // A draft on a kind nobody is waiting on is the model filling a field because the field is
-  // there. Dropped rather than shown: a message with no recipient is something to read, puzzle
-  // over, and not send.
+  const parsed = Extracted.parse(raw);
+  const byThread = new Map(threads.map((t) => [key(t.kind, t.person), t]));
   return {
     update: parsed.update.trim(),
+    settled: parsed.settled.map((n) => n.trim()).filter(Boolean),
+    // A draft on a kind nobody is waiting on is the model filling a field because the field is
+    // there. Dropped rather than shown: a message with no recipient is something to read, puzzle
+    // over, and not send.
     items: parsed.items
       .filter((item) => item.what.trim())
-      .map((item) => ({
-        ...item,
-        what: item.what.trim(),
-        person: item.person?.trim() || null,
-        by: item.by?.trim() || null,
-        draft: item.kind === "owed" || item.kind === "waiting" ? item.draft.trim() : "",
-      })),
+      .map((item) => {
+        const person = item.person?.trim() || null;
+        const thread = person ? byThread.get(key(item.kind, person)) : undefined;
+        return {
+          ...item,
+          what: item.what.trim(),
+          person,
+          by: item.by?.trim() || null,
+          draft: isOpenKind(item.kind) ? item.draft.trim() : "",
+          times: (thread?.mentions.length ?? 0) + 1,
+          since: thread ? day(thread.mentions[0].at) : null,
+        };
+      }),
   };
+}
+
+/** One thread is one person and one direction. Matched on the name rather than on the thing,
+ *  because the name is what stays stable across days: the same sign-off is "the ORR sign off" one
+ *  evening and "Sam's approval" the next, and a model reading both knows they are the same. */
+export function key(kind: string, person: string): string {
+  return `${kind}\u0000${person.trim().toLowerCase()}`;
 }
 
 /** What the desk would call each kind, and whether accepting it puts a task on your own list. */

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import type { ChatProvider } from "@/providers/chat";
-import { EmptyDebrief, debriefPrompt, extractDebrief } from "./extract";
+import { EmptyDebrief, debriefPrompt, extractDebrief, threadsBlock } from "./extract";
+import type { Thread } from "./store";
 
 const NOW = new Date("2026-11-29T18:00:00.000Z");
 
@@ -56,5 +57,59 @@ describe("extractDebrief", () => {
 
   it("tells the model what day it is, since a debrief is full of weekdays", () => {
     expect(debriefPrompt("stood up with the team", "2026-11-29")).toContain("Today is 2026-11-29");
+  });
+});
+
+const SAM: Thread = {
+  person: "Sam",
+  kind: "waiting",
+  mentions: [
+    { at: "2026-11-24T18:00:00.000Z", what: "ORR sign off", by: null },
+    { at: "2026-11-26T18:00:00.000Z", what: "still no ORR", by: "Friday" },
+  ],
+};
+
+describe("what earlier debriefs add", () => {
+  it("puts the open threads in front of the model, with dates rather than arithmetic", () => {
+    const block = threadsBlock([SAM]);
+    expect(block).toContain("Sam — you are waiting on them, first raised 2026-11-24, in 2 earlier debrief(s)");
+    expect(block).toContain("2026-11-26: still no ORR (said: Friday)");
+    expect(debriefPrompt("nothing from sam again", "2026-11-29", [SAM])).toContain("Still open from earlier days");
+  });
+
+  it("says nothing at all when there is nothing open", () => {
+    expect(threadsBlock([])).toBe("");
+    expect(debriefPrompt("a quiet day", "2026-11-29")).not.toContain("Still open");
+  });
+
+  /** Counted over the rows, not asked of the model: "the third time" is arithmetic, and a model
+   *  that guesses it guesses high -- which is the number a person would then repeat to a colleague. */
+  it("counts the times a thread has come up, today included", async () => {
+    const chat = chatReturning({
+      items: [{ kind: "waiting", what: "ORR sign off", person: "sam", by: null, draft: "Any word on the ORR sign-off?" }],
+      update: "",
+      settled: [],
+    });
+    const out = await extractDebrief(chat, "still waiting on sam", NOW, [SAM]);
+    expect(out.items[0].times).toBe(3);
+    expect(out.items[0].since).toBe("2026-11-24");
+  });
+
+  it("calls a thread nobody has raised before new", async () => {
+    const chat = chatReturning({ items: [{ kind: "owed", what: "the doc", person: "Priya", by: null, draft: "Sending it." }], update: "" });
+    const out = await extractDebrief(chat, "told priya", NOW, [SAM]);
+    expect(out.items[0]).toMatchObject({ times: 1, since: null });
+  });
+
+  /** The two directions are two different messages, so being owed something by Sam is not the
+   *  same thread as owing Sam something. */
+  it("does not count a thread against the other direction", async () => {
+    const chat = chatReturning({ items: [{ kind: "owed", what: "the ORR doc", person: "Sam", by: null, draft: "Sending it." }], update: "" });
+    expect((await extractDebrief(chat, "i owe sam the doc now", NOW, [SAM])).items[0].times).toBe(1);
+  });
+
+  it("keeps the names the day settled, so tomorrow stops chasing them", async () => {
+    const chat = chatReturning({ items: [], update: "Signed off.", settled: [" Sam ", ""] });
+    expect((await extractDebrief(chat, "sam signed off", NOW, [SAM])).settled).toEqual(["Sam"]);
   });
 });
