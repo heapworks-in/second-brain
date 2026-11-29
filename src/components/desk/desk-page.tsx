@@ -330,16 +330,9 @@ function Row({
     <div
       ref={ref}
       onMouseEnter={onFocus}
-      className="pane px-3.5 py-3 flex flex-col gap-2.5 transition-colors"
-      /* Inline, because `.pane` is unlayered CSS and so beats the utilities that used to be here:
-         the focus highlight on these rows had been dead for exactly that reason, which is worth
-         knowing before reaching for `border-l-danger` on anything else wearing `pane`. */
-      style={{
-        borderColor: focused ? "var(--color-violet)" : undefined,
-        borderLeftWidth: "2px",
-        borderLeftColor: PRESSURE_EDGE[pressure],
-        background: focused ? "var(--color-layer-2)" : undefined,
-      }}
+      className={`pane border-l-2 ${PRESSURE_EDGE[pressure]} px-3.5 py-3 flex flex-col gap-2.5 transition-colors ${
+        focused ? "border-violet bg-layer-2" : ""
+      }`}
     >
       <div className="flex flex-col gap-1 min-w-0">
         <div className="flex items-center gap-1.5 min-w-0">

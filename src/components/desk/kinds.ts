@@ -57,13 +57,10 @@ export function pressureOf(rank: number): Pressure {
   return "low";
 }
 
-/** Set as an inline style rather than a `border-l-*` utility: `.pane` is unlayered CSS and so
- *  outranks every Tailwind border utility, which is how a `border-l-danger` on a card can look
- *  entirely correct in the markup and draw nothing at all. */
 export const PRESSURE_EDGE: Record<Pressure, string> = {
-  high: "var(--color-danger)",
-  medium: "var(--color-warn)",
-  low: "var(--color-hairline-strong)",
+  high: "border-l-danger",
+  medium: "border-l-warn",
+  low: "border-l-hairline-strong",
 };
 
 export const PRESSURE_LABEL: Record<Pressure, string> = {

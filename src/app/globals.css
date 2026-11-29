@@ -77,19 +77,27 @@
   box-shadow: 0 0 0 2px var(--color-carbon), 0 0 0 4px var(--color-violet);
 }
 
-/* Solid floating chrome for menus, drawers, and toasts: opaque so content underneath
- * stays legible. */
-.panel {
-  background: var(--color-layer-2);
-  border: 1px solid var(--color-hairline-strong);
-  box-shadow: var(--shadow-pop);
-}
+/* Both surfaces live in a layer, and that is load-bearing rather than tidiness. Unlayered CSS
+ * beats every layered rule whatever the specificity, and Tailwind's utilities are layered -- so
+ * `pane hover:border-hairline-strong` drew nothing at all, in nine components, for as long as
+ * those hovers have existed. The rule reads correctly, the class is really in the DOM, and the
+ * border never moves. Anything here that a component is expected to override belongs in this
+ * layer; anything outside it is making itself final. */
+@layer components {
+  /* Solid floating chrome for menus, drawers, and toasts: opaque so content underneath
+   * stays legible. */
+  .panel {
+    background: var(--color-layer-2);
+    border: 1px solid var(--color-hairline-strong);
+    box-shadow: var(--shadow-pop);
+  }
 
-/* A flat in-page surface: cards, status blocks, rail sections. */
-.pane {
-  background: var(--color-layer-1);
-  border: 1px solid var(--color-hairline);
-  border-radius: var(--radius-md);
+  /* A flat in-page surface: cards, status blocks, rail sections. */
+  .pane {
+    background: var(--color-layer-1);
+    border: 1px solid var(--color-hairline);
+    border-radius: var(--radius-md);
+  }
 }
 
 .hairline-row {
