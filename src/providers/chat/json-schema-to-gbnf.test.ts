@@ -45,11 +45,31 @@ describe("jsonSchemaToGrammar", () => {
     expect(grammar).not.toMatch(/due_date-\d+ ::=/);
   });
 
+  /** The quotes belong to the JSON, so they belong inside the GBNF literal. Asserted wrong here
+   *  once -- `"low" | "high"` -- which is a grammar that requires `{"priority": low}` and makes
+   *  JSON.parse throw on every single call. It survived because the only two schemas in the app
+   *  with an enum in them are the debrief's, and this machine answers that role from a local
+   *  runtime that never sees the grammar at all. A dmg-installed machine has only this path. */
   it("covers number, boolean and enum, not just string", () => {
     const grammar = jsonSchemaToGrammar(
       z.toJSONSchema(z.object({ count: z.number(), done: z.boolean(), priority: z.enum(["low", "high"]) })),
     );
     assertWellFormed(grammar);
-    expect(grammar).toMatch(/"low" \| "high"/);
+    expect(grammar).toMatch(/"\\"low\\"" \| "\\"high\\""/);
+    expect(grammar).not.toMatch(/ ::= "low" \| "high"/);
+  });
+
+  /** Dropped, the null half left the model writing the string `"null"` into a person's name. */
+  it("offers null beside the type for a nullable field, rather than dropping it", () => {
+    const grammar = jsonSchemaToGrammar(z.toJSONSchema(z.object({ person: z.string().nullable() })));
+    assertWellFormed(grammar);
+    expect(grammar).toMatch(/::= string \| "null"/);
+  });
+
+  /** Only a string value gains quotes: these three are bare words in JSON and were already right. */
+  it("leaves a non-string enum value bare, since its JSON text has no quotes", () => {
+    const grammar = jsonSchemaToGrammar({ type: "object", properties: { n: { enum: [1, true, null] } } });
+    assertWellFormed(grammar);
+    expect(grammar).toMatch(/"1" \| "true" \| "null"/);
   });
 });

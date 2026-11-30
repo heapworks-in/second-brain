@@ -70,6 +70,11 @@ const SYSTEM = [
   "decision or a commitment. Say how long something has been open only where a date is given, and",
   "never turn a deadline into the day something started. A date is a date somebody in the account",
   "named: never write that a person said, promised or agreed anything unless it says they did.",
+  "",
+  "A deadline is marked `due`, and it is somebody's deadline, not anybody's promise: \"due Friday\"",
+  "is the whole of what is known. Write it as it is given and put no tense on it — not \"was due last",
+  "Friday\", not \"which they said would be ready Friday\". You are not told which Friday it is, and a",
+  "line read aloud in the room is where being wrong about that costs something.",
 ].join("\n");
 
 export function prepPrompt(meeting: string, threads: Thread[], today: Debriefed | null): string {
@@ -87,7 +92,9 @@ export function prepPrompt(meeting: string, threads: Thread[], today: Debriefed 
     parts.push(
       "",
       "Where you stand otherwise, as of today — context for what to say, not things this room owes you:",
-      ...owing.map((i) => `  ${KIND_INTENT[i.kind].label.toLowerCase()}${i.person ? ` ${i.person}` : ""}: ${i.what}${i.by ? ` — ${i.by}` : ""}`),
+      // `due`, the same word `threadsBlock` uses, rather than a bare date after a dash. An
+      // unlabelled phrase is one the model names for itself, and what it reached for was a tense.
+      ...owing.map((i) => `  ${KIND_INTENT[i.kind].label.toLowerCase()}${i.person ? ` ${i.person}` : ""}: ${i.what}${i.by ? ` — due ${i.by}` : ""}`),
     );
   }
   return parts.join("\n");
@@ -112,18 +119,27 @@ export function threadsFor(meeting: string, threads: Thread[]): Thread[] {
 }
 
 export async function prepareMeeting(chat: ChatProvider, meeting: string, threads: Thread[], today: Debriefed | null): Promise<MeetingPrep> {
+  const inRoom = threadsFor(meeting, threads);
   const raw = await chat.structured({
     system: SYSTEM,
-    user: prepPrompt(meeting, threadsFor(meeting, threads), today),
+    user: prepPrompt(meeting, inRoom, today),
     schema: Prepared,
     name: "meeting_prep",
     description: "What somebody walks into a meeting with.",
   });
   const parsed = Prepared.parse(raw);
+  // `Open` is a claim about who is in the room, and whether anybody is was settled before the
+  // call -- so a `carry` line in a meeting with no open thread in it is demoted rather than shown.
+  // The one-to-one with Dimitri came back carrying "I owe Priya the rollback doc", which is a true
+  // sentence and a fine thing to tell Dimitri, labelled as though Priya were sitting there. The
+  // model is asked for the judgment and not for the lookup, here as everywhere else in this file.
+  const demote = inRoom.length === 0;
   return {
     meeting,
     opener: parsed.opener.trim(),
-    lines: parsed.lines.map((l) => ({ ...l, text: l.text.trim() })).filter((l) => l.text),
+    lines: parsed.lines
+      .map((l) => ({ kind: demote && l.kind === "carry" ? ("say" as PrepKind) : l.kind, text: l.text.trim() }))
+      .filter((l) => l.text),
   };
 }
 

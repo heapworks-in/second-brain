@@ -17,6 +17,12 @@ const SAM: Thread = {
   kind: "waiting",
   mentions: [{ at: "2026-11-24T18:00:00.000Z", what: "ORR sign off", by: null }],
 };
+/** Sam, with a deadline on the mention -- the shape that produced the attribution. */
+const SAM_DATED: Thread = {
+  person: "Sam",
+  kind: "waiting",
+  mentions: [{ at: "2026-11-24T18:00:00.000Z", what: "ORR sign off", by: "Friday" }],
+};
 const DIMITRI: Thread = {
   person: "Dimitri",
   kind: "owed",
@@ -73,7 +79,35 @@ describe("prepPrompt", () => {
   /** Without the direction said out loud the model guesses, which is a fifty-fifty on whether you
    *  walk in chasing somebody for the thing you owe them. It got this wrong on the first real run. */
   it("says which way round each open thing is", () => {
-    expect(prepPrompt(ORR, [], TODAY)).toContain("you owe Priya: rollback doc — Thursday");
+    expect(prepPrompt(ORR, [], TODAY)).toContain("you owe Priya: rollback doc — due Thursday");
+  });
+
+  /** A bare date after a dash is a phrase the model names for itself, and what it reached for was
+   *  a tense: a one-to-one came back "the ORR sign off, which was due last Friday" for a Friday
+   *  that was still ahead. Labelled the same way the thread block labels it, there is nothing left
+   *  to name. */
+  it("calls the due phrase due, in both halves of the prompt", () => {
+    const prompt = prepPrompt(ORR, [SAM_DATED], TODAY);
+    expect(prompt).toContain("due Thursday");
+    expect(prompt).toContain("(due Friday)");
+    expect(prompt).not.toMatch(/\bsaid\b/);
+  });
+
+  /** `Open` says somebody in this room already owes you something, or you them. In a room with no
+   *  open thread in it that is simply false, whatever the model labelled the line -- the one-to-one
+   *  with Dimitri came back carrying "I owe Priya the rollback doc", a true sentence shown as
+   *  though Priya were sitting there. Who is in the room is a lookup, and it is already done. */
+  it("will not mark a line Open in a room with nobody open in it", async () => {
+    const chat = chatReturning({ opener: "Hi Dimitri.", lines: [{ kind: "carry", text: "I owe Priya the rollback doc." }, { kind: "ask", text: "Anything else?" }] });
+    const out = await prepareMeeting(chat, "one to one with Dimitri at two", [SAM], TODAY);
+    expect(out.lines.map((l) => l.kind)).toEqual(["say", "ask"]);
+  });
+
+  /** The same line in a room Sam is in keeps its label, because there it is true. */
+  it("keeps Open where the room really has an open thread", async () => {
+    const chat = chatReturning({ opener: "", lines: [{ kind: "carry", text: "Sam, still waiting on the ORR sign off." }] });
+    const out = await prepareMeeting(chat, ORR, [SAM], TODAY);
+    expect(out.lines[0].kind).toBe("carry");
   });
 
   /** Handed one undifferentiated pile, the model wrote a one-to-one with Dimitri a briefing about

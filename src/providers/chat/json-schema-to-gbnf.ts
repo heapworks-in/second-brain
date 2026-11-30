@@ -11,9 +11,11 @@
  * exactly bought nothing but friction against Zod's own (correct) types -- `asNode` below is the
  * one place that narrows `unknown` back into something this converter can walk. */
 export interface JSONSchemaLike {
-  /** Zod emits an array here for a nullable field (e.g. `["string", "null"]`); the non-null
-   * member is what decides this schema's shape, so the null half is dropped rather than
-   * modelled -- nothing in this app has reached for `.nullable()` on a structured field yet. */
+  /** Zod emits an array here for a nullable field (e.g. `["string", "null"]`). The non-null
+   * member decides the shape and `visit` adds `| "null"` beside it. This used to drop the null
+   * half, on the grounds that nothing had reached for `.nullable()` yet -- which stopped being
+   * true the moment the debrief did, silently, because the only symptom was the model writing
+   * the word. An assumption about the rest of the codebase is not one a file can keep. */
   type?: string | string[];
   properties?: Record<string, unknown>;
   items?: unknown;
@@ -49,10 +51,30 @@ export function jsonSchemaToGrammar(schema: JSONSchemaLike): string {
   const rules = new Map<string, string>();
   let counter = 0;
 
+  /** A nullable field is `["string", "null"]` out of Zod, and dropping the null half left the
+   *  model no way at all to say "nobody was named" -- so it said it in the only channel the
+   *  grammar left open and wrote the four-character string `"null"` into `person`. That is worse
+   *  than a blank: `null` is falsy and the string is not, so it survived every guard downstream
+   *  and `findOrCreateActor` was one accepted item away from filing a colleague called null.
+   *  Modelled properly the alternative costs one rule, and bare `null` is what JSON wants. */
   function visit(s: JSONSchemaLike, hint: string): string {
+    const inner = visitType(s, hint);
+    if (!Array.isArray(s.type) || !s.type.includes("null") || s.type.length < 2) return inner;
+    const name = `${hint}-${counter++}`;
+    rules.set(name, `${inner} | "null"`);
+    return name;
+  }
+
+  function visitType(s: JSONSchemaLike, hint: string): string {
     if (s.enum) {
       const name = `${hint}-${counter++}`;
-      rules.set(name, s.enum.map((v) => JSON.stringify(v)).join(" | "));
+      // Stringified twice, and the second one is not redundant. A GBNF literal is itself written
+      // in quotes, so the rule for a JSON *string* value needs both sets: `"\"carry\""`, seven
+      // characters including the two quote marks the JSON needs. Emitted as `"carry"` the grammar
+      // matches five bare characters, which means it does not merely permit `{"kind": carry}` --
+      // it requires it, on every call, and JSON.parse throws on all of them. `null`, `true` and
+      // numbers came through single-stringified by luck, their JSON text carrying no quotes.
+      rules.set(name, s.enum.map((v) => JSON.stringify(JSON.stringify(v))).join(" | "));
       return name;
     }
     const type = Array.isArray(s.type) ? (s.type.find((t) => t !== "null") ?? s.type[0]) : s.type;

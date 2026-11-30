@@ -55,6 +55,20 @@ describe("extractDebrief", () => {
     expect((await extractDebrief(chat, "doc for priya end of week", NOW)).items[0].by).toBe("end of week");
   });
 
+  /** A grammar that dropped the null half of a nullable field left the model nothing to say
+   *  "nobody was named" with, so it wrote the word. Fixed in the grammar; refused here too,
+   *  because `"null"` is truthy and `person` is what becomes a row in the people table. */
+  it("refuses the word null in the fields that can be nothing", async () => {
+    const chat = chatReturning({
+      items: [{ kind: "waiting", what: "ORR sign off", person: "null", by: "null", draft: "null" }],
+      update: "",
+    });
+    const item = (await extractDebrief(chat, "waiting on the sign off", NOW)).items[0];
+    expect(item.person).toBeNull();
+    expect(item.by).toBeNull();
+    expect(item.draft).toBe("");
+  });
+
   it("tells the model what day it is, since a debrief is full of weekdays", () => {
     expect(debriefPrompt("stood up with the team", "2026-11-29")).toContain("Today is 2026-11-29");
   });
@@ -73,8 +87,18 @@ describe("what earlier debriefs add", () => {
   it("puts the open threads in front of the model, with dates rather than arithmetic", () => {
     const block = threadsBlock([SAM]);
     expect(block).toContain("Sam — you are waiting on them, first raised 2026-11-24, in 2 earlier debrief(s)");
-    expect(block).toContain("2026-11-26: still no ORR (said: Friday)");
+    expect(block).toContain("2026-11-26: still no ORR (due Friday)");
     expect(debriefPrompt("nothing from sam again", "2026-11-29", [SAM])).toContain("Still open from earlier days");
+  });
+
+  /** The deadline is labelled `due`, never `said`. Labelled "said" it was the only verb on the
+   *  line and the thread's person was its nearest subject, so a briefing came back with "the ORR
+   *  sign-off which you said would be ready Friday" about a Friday that was the freeze. `by` is
+   *  the debrief's own due phrase; nothing anywhere records who promised what. */
+  it("gives the due phrase no speaker, since it never had one", () => {
+    const block = threadsBlock([SAM]);
+    expect(block).toContain("(due Friday)");
+    expect(block).not.toMatch(/\bsaid\b/);
   });
 
   it("says nothing at all when there is nothing open", () => {
@@ -106,6 +130,19 @@ describe("what earlier debriefs add", () => {
   it("does not count a thread against the other direction", async () => {
     const chat = chatReturning({ items: [{ kind: "owed", what: "the ORR doc", person: "Sam", by: null, draft: "Sending it." }], update: "" });
     expect((await extractDebrief(chat, "i owe sam the doc now", NOW, [SAM])).items[0].times).toBe(1);
+  });
+
+  /** Settling a name is what makes tomorrow stop chasing it, so a model that says both things at
+   *  once -- "still nothing from sam" read as a `waiting` item *and* Sam in `settled`, which is
+   *  what the smaller model did on a real run -- resolves towards still-open. Nothing here needs
+   *  judgment: a name in both lists is a name in both lists. */
+  it("will not let a day settle somebody it also says is still open", async () => {
+    const chat = chatReturning({
+      items: [{ kind: "waiting", what: "ORR sign off", person: "Sam", by: null, draft: "Any word?" }],
+      update: "",
+      settled: ["Sam", "Priya"],
+    });
+    expect((await extractDebrief(chat, "still nothing from sam", NOW, [SAM])).settled).toEqual(["Priya"]);
   });
 
   it("keeps the names the day settled, so tomorrow stops chasing them", async () => {

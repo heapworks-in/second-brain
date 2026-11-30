@@ -113,8 +113,10 @@ const SYSTEM = [
   "them, in first person. For the other kinds leave `draft` empty.",
   "",
   "Write every draft as a colleague who still needs the thing, not as a record of who is at fault.",
-  "Never count how many times it has been asked for, and never write \"as I mentioned\", \"as discussed\",",
-  "\"just following up again\" or \"per my last message\". If it has been raised before, say so once and",
+  "Never count how many times it has been asked for: not \"I have asked three times now\", not \"twice",
+  "now\", not \"again\", no number and no tally of any kind, however true it is. And never write \"as I",
+  "mentioned\", \"as discussed\", \"just following up again\" or \"per my last message\". If it has been",
+  "raised before, say so once and",
   "lightly, then give the reason it matters now — the date, the dependency, the thing it is holding up —",
   "and offer the one thing that would unblock it. The pressure comes from the consequence, not the tone.",
   "",
@@ -144,7 +146,12 @@ export function threadsBlock(threads: Thread[]): string {
   for (const thread of threads) {
     const label = thread.kind === "owed" ? "you owe them" : "you are waiting on them";
     lines.push(`  ${thread.person} — ${label}, first raised ${day(thread.mentions[0].at)}, in ${thread.mentions.length} earlier debrief(s):`);
-    for (const m of thread.mentions) lines.push(`    ${day(m.at)}: ${m.what}${m.by ? ` (said: ${m.by})` : ""}`);
+    // `due`, never `said`. `by` is the deadline in the words the debrief used, and labelling it
+    // "said" made it the only verb on the line with the thread's person as its nearest subject --
+    // so the briefing came back "the ORR sign-off which you said would be ready Friday" about a
+    // Friday that was the freeze, nobody's promise. A SYSTEM rule forbids exactly that sentence
+    // and lost, because the input it guards was asserting it.
+    for (const m of thread.mentions) lines.push(`    ${day(m.at)}: ${m.what}${m.by ? ` (due ${m.by})` : ""}`);
   }
   return lines.join("\n");
 }
@@ -161,6 +168,16 @@ export function debriefPrompt(account: string, today: string, threads: Thread[] 
   return [`Today is ${today}.`, "", ...(memory ? [memory, ""] : []), "The account:", account.trim()].join("\n");
 }
 
+/** A model with no `null` to reach for writes the word instead. That was a grammar bug and is
+ *  fixed there (`json-schema-to-gbnf.ts`), but it is guarded here as well, because `"null"` is a
+ *  truthy string and the two fields it lands in are a person's name -- which `findOrCreateActor`
+ *  would file as a colleague -- and a message somebody sends. Only the exact word: a real name
+ *  this refused would be a worse bug than the one it prevents. */
+export function unlessNull(value: string | null | undefined): string | null {
+  const text = value?.trim();
+  return !text || text.toLowerCase() === "null" ? null : text;
+}
+
 export class EmptyDebrief extends Error {}
 
 export async function extractDebrief(chat: ChatProvider, account: string, now: Date, threads: Thread[] = []): Promise<Debriefed> {
@@ -174,9 +191,17 @@ export async function extractDebrief(chat: ChatProvider, account: string, now: D
   });
   const parsed = Extracted.parse(raw);
   const byThread = new Map(threads.map((t) => [key(t.kind, t.person), t]));
+  // Anybody still open in this same debrief cannot also have been settled by it. The account
+  // "still nothing from sam" came back with Sam as a `waiting` item *and* in `settled`, and of
+  // the two readings only one is cheap to be wrong about: settling a name is what makes tomorrow
+  // stop chasing it, so a contradiction resolves towards still-open every time. The two lists are
+  // both the model's, and this needs no judgment to referee -- a name in both is a name in both.
+  const stillOpen = new Set(
+    parsed.items.filter((i) => isOpenKind(i.kind)).map((i) => unlessNull(i.person)?.toLowerCase()).filter(Boolean),
+  );
   return {
     update: parsed.update.trim(),
-    settled: parsed.settled.map((n) => n.trim()).filter(Boolean),
+    settled: parsed.settled.map((n) => n.trim()).filter((n) => n && !stillOpen.has(n.toLowerCase())),
     upcoming: parsed.upcoming.map((m) => m.trim()).filter(Boolean),
     // A draft on a kind nobody is waiting on is the model filling a field because the field is
     // there. Dropped rather than shown: a message with no recipient is something to read, puzzle
@@ -184,14 +209,14 @@ export async function extractDebrief(chat: ChatProvider, account: string, now: D
     items: parsed.items
       .filter((item) => item.what.trim())
       .map((item) => {
-        const person = item.person?.trim() || null;
+        const person = unlessNull(item.person);
         const thread = person ? byThread.get(key(item.kind, person)) : undefined;
         return {
           ...item,
           what: item.what.trim(),
           person,
-          by: item.by?.trim() || null,
-          draft: isOpenKind(item.kind) ? item.draft.trim() : "",
+          by: unlessNull(item.by),
+          draft: isOpenKind(item.kind) ? (unlessNull(item.draft) ?? "") : "",
           times: (thread?.mentions.length ?? 0) + 1,
           since: thread ? day(thread.mentions[0].at) : null,
         };
