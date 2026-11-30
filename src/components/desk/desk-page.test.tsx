@@ -252,3 +252,19 @@ describe("a card that arrives with context", () => {
     expect(screen.queryByText("From your notes")).toBeNull();
   });
 });
+
+describe("the noticed band", () => {
+  /** The desk and the insights page were two destinations, and the numbers said neither was
+   *  visited: seven decisions open since the day they appeared, five findings never read -- one of
+   *  which was that the seven had never been answered. */
+  it("shows what was noticed above the decisions, with no buttons on it", () => {
+    render(
+      <DeskPage
+        initial={{ proposals: [], open: 0, decidedToday: 0 }}
+        insights={[{ id: "i", severity: "blocked", headline: "The calendar holds no meetings", detail: "So none is ever prepared." }]}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: /The calendar holds no meetings/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Yes/ })).toBeNull();
+  });
+});

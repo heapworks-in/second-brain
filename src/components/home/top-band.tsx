@@ -87,7 +87,7 @@ export function TopBand({ day, counts, blocked, focus, review, meetingShare, sta
         <ul className="list-none m-0 p-0 flex flex-col gap-0.5 text-[12.5px] text-danger">
           {blocked.map((b) => (
             <li key={b.id}>
-              <Link href="/insights" className="focus-ring rounded-sm hover:underline">
+              <Link href="/desk" className="focus-ring rounded-sm hover:underline">
                 {b.headline}
               </Link>
             </li>

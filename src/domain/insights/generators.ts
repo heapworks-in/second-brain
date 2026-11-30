@@ -1,5 +1,6 @@
-import { and, eq, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import { calendarEvents, observations, proposals, tasks } from "@/db/schema";
+import { and, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
+import type { DB } from "@/db/client";
+import { activitySessions, calendarEvents, conversations, observations, proposals, tasks } from "@/db/schema";
 import { getHelperState } from "@/domain/activity/helper-state";
 import { MINE } from "@/domain/tasks";
 import { addDays, localDay } from "@/domain/activity";
@@ -155,27 +156,90 @@ export const deskNeverAnswered: InsightGenerator = (db) => {
       headline: `${open} ${open === 1 ? "decision is" : "decisions are"} waiting and none has ever been answered`,
       detail:
         "Every one of them is still open from the day it appeared. If the desk is not worth clearing, that is worth knowing now rather than after more sources are pointed at it.",
-      href: "/desk",
-      action: "Open the desk",
     },
   ];
 };
 
-/** Said once, when there is nothing wrong, so the page is not only ever bad news. */
-export const everythingFlowing: InsightGenerator = (db) => {
+/** How long a reader that is working goes without keeping anything before that is worth saying. */
+const QUIET_DAYS = 3;
+
+/** Whole days between an ISO timestamp and now, or null if it cannot be read. */
+function daysSince(iso: string | null, now: Date): number | null {
+  if (!iso) return null;
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return null;
+  return Math.floor((now.getTime() - then) / 86_400_000);
+}
+
+function newest(db: DB, source: string, column: "created" | "seen"): string | null {
+  const row =
+    column === "created"
+      ? db
+          .select({ at: sql<string | null>`max(${observations.createdAt})` })
+          .from(observations)
+          .where(eq(observations.source, source))
+          .get()
+      : db
+          .select({ at: sql<string | null>`max(${conversations.lastSeenAt})` })
+          .from(conversations)
+          .where(eq(conversations.source, source))
+          .get();
+  return row?.at ?? null;
+}
+
+/**
+ * Replaces "Capture is running and Slack is being read", which was the least useful line on this
+ * page and quietly the worst: both halves were `count(*) > 0` -- has the helper ever reported, has
+ * Slack ever produced a row -- written in the present tense. On 2026-11-30 it said Slack was being
+ * read while every row in the table had been written in a single batch on 2026-11-15, fifteen days
+ * earlier. A page built to catch a feature that runs perfectly and captures nothing could not
+ * catch it in itself.
+ *
+ * So every claim here carries a date, and reading is two findings rather than one, because the two
+ * fail separately and the distinction is the whole diagnosis: `lastSeenAt` on a conversation is a
+ * pass that *saw* something, `createdAt` on an observation is a pass that *kept* something. A
+ * reader that is alive and keeping nothing is the case a single "it is working" line cannot say.
+ */
+export const slackKeepsNothing: InsightGenerator = (db, now) => {
+  const kept = daysSince(newest(db, "slack", "created"), now);
+  if (kept === null || kept < QUIET_DAYS) return [];
+  const seen = daysSince(newest(db, "slack", "seen"), now);
+  // Alive and empty-handed is a different fault from gone, and only one of them is about Slack.
+  const alive = seen !== null && seen < QUIET_DAYS;
+  return [
+    {
+      id: "slack:keeps-nothing",
+      severity: alive ? "notable" : "blocked",
+      headline: `Nothing has been kept from Slack in ${kept} ${kept === 1 ? "day" : "days"}`,
+      detail: alive
+        ? `A pass did read Slack ${seen === 0 ? "today" : `${seen} ${seen === 1 ? "day" : "days"} ago`}, so the reader is alive -- it is finding nothing worth keeping. Asks are read off Slack's Activity view, and only while it is the view Slack has drawn, so a week spent in channels reads a week of nothing.`
+        : "Not a message and not a channel, so the reader is finding nothing at all rather than finding nothing worth keeping. Why is not known from here: Slack has to be open with a window, Accessibility is pinned to the exact binary it was granted to and an update voids it silently, and the reader only ever sees what Slack has currently drawn.",
+      href: "/settings",
+      action: "See how Slack is read",
+    },
+  ];
+};
+
+/**
+ * The one line here that says something is working, and it only earns its place by carrying
+ * numbers that move: when the helper last spoke and how much it has tracked since yesterday. The
+ * version it replaced said "capture is running", which is a restatement of the switch position.
+ */
+export const captureIsCurrent: InsightGenerator = (db, now) => {
   const helper = getHelperState(db);
   if (!helper.permissions?.accessibility) return [];
-  const slack = count(db.select({ n: sql<number>`count(*)` }).from(observations).where(eq(observations.source, "slack")));
-  if (slack === 0) return [];
-  const linked = count(
-    db.select({ n: sql<number>`count(*)` }).from(observations).where(isNull(observations.taskId)),
+  const minutes = helper.lastSeen ? Math.floor((now.getTime() - Date.parse(helper.lastSeen)) / 60_000) : null;
+  if (minutes === null || !Number.isFinite(minutes) || minutes > 60) return [];
+  const since = new Date(now.getTime() - 86_400_000).toISOString();
+  const windows = count(
+    db.select({ n: sql<number>`count(*)` }).from(activitySessions).where(gte(activitySessions.startedAt, since)),
   );
   return [
     {
-      id: "capture:flowing",
+      id: "capture:current",
       severity: "good",
-      headline: "Capture is running and Slack is being read",
-      detail: `${slack} message${slack === 1 ? "" : "s"} read, ${linked} of them not yet answered here.`,
+      headline: `Window capture is current — the helper reported ${minutes <= 1 ? "a moment" : `${minutes} minutes`} ago`,
+      detail: `${windows} window${windows === 1 ? "" : "s"} tracked in the last 24 hours. This is what you worked on; it says nothing about what anybody sent you.`,
     },
   ];
 };
@@ -183,10 +247,11 @@ export const everythingFlowing: InsightGenerator = (db) => {
 export const GENERATORS: { name: string; run: InsightGenerator }[] = [
   { name: "capture_blocked", run: captureBlocked },
   { name: "calendar_has_no_meetings", run: calendarHasNoMeetings },
+  { name: "slack_keeps_nothing", run: slackKeepsNothing },
   { name: "slack_is_all_broadcasts", run: slackIsAllBroadcasts },
   { name: "nothing_ever_completed", run: nothingEverCompleted },
   { name: "desk_never_answered", run: deskNeverAnswered },
-  { name: "everything_flowing", run: everythingFlowing },
+  { name: "capture_is_current", run: captureIsCurrent },
 ];
 
 const ORDER: Record<Insight["severity"], number> = { blocked: 0, notable: 1, good: 2 };

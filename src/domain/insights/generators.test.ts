@@ -1,16 +1,17 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { makeTestDb, type TestDb } from "@/test/db";
-import { calendarEvents, proposals, tasks } from "@/db/schema";
+import { activitySessions, calendarEvents, conversations, proposals, tasks } from "@/db/schema";
 import { recordHelperSeen } from "@/domain/activity/helper-state";
 import { ingestObservations } from "@/domain/observations";
 import {
   calendarHasNoMeetings,
   captureBlocked,
   collectInsights,
+  captureIsCurrent,
   deskNeverAnswered,
-  everythingFlowing,
   nothingEverCompleted,
   slackIsAllBroadcasts,
+  slackKeepsNothing,
 } from "./generators";
 
 let t: TestDb;
@@ -174,20 +175,101 @@ describe("deskNeverAnswered", () => {
   });
 });
 
-describe("everythingFlowing", () => {
-  it("says so when capture is granted and Slack is arriving", () => {
+/** A conversation row is what a pass that read Slack and kept nothing still leaves behind --
+ *  ingesting an observation already opens one for its channel, so this moves the one that is
+ *  there rather than assuming it is not. */
+function sawConversation(at: string) {
+  t.db
+    .insert(conversations)
+    .values({ source: "slack", externalId: "C1", kind: "channel", lastSeenAt: at, createdAt: at, updatedAt: at })
+    .onConflictDoUpdate({ target: [conversations.source, conversations.externalId], set: { lastSeenAt: at } })
+    .run();
+}
+
+describe("slackKeepsNothing", () => {
+  /** The bug this exists for: the page said Slack was being read, and the newest row in the table
+   *  had been written a fortnight earlier. "Has it ever" is not "is it". */
+  it("counts the days since anything was last kept, not whether anything ever was", () => {
+    t = makeTestDb();
+    ingestObservations(
+      t.db,
+      [{ source: "slack", externalId: "C1/1", at: "2026-11-01T09:00:00.000Z", kind: "mention", text: "hi" }],
+      new Date("2026-10-31T12:00:00.000Z"),
+    );
+    const [out] = slackKeepsNothing(t.db, NOW);
+    expect(out.headline).toContain("15 days");
+  });
+
+  /** A row whose text was dropped by the 14-day TTL still carries its own write time, so a stale
+   *  read is a stale read however little is left of it. */
+  function readOnce() {
+    ingestObservations(
+      t.db,
+      [{ source: "slack", externalId: "C1/1", at: "2026-11-01T09:00:00.000Z", kind: "mention", text: "hi" }],
+      new Date("2026-10-31T12:00:00.000Z"),
+    );
+  }
+
+  /** Two faults, and telling them apart is the diagnosis: a reader that runs and finds nothing is
+   *  a view problem, a reader that is not running at all is a permission or a closed window. */
+  it("calls a reader that is alive and empty-handed notable, not blocked", () => {
+    t = makeTestDb();
+    readOnce();
+    sawConversation(ISO);
+    const [out] = slackKeepsNothing(t.db, NOW);
+    expect(out.severity).toBe("notable");
+    expect(out.detail).toContain("the reader is alive");
+  });
+
+  it("calls a reader that has not seen anything either blocked", () => {
+    t = makeTestDb();
+    readOnce();
+    const [out] = slackKeepsNothing(t.db, NOW);
+    expect(out.severity).toBe("blocked");
+  });
+
+  it("says nothing about a workspace that has only just been read", () => {
+    t = makeTestDb();
+    slack("can you confirm the Q4 numbers?");
+    expect(slackKeepsNothing(t.db, NOW)).toHaveLength(0);
+  });
+
+  /** Never read at all is `captureBlocked`'s claim, or nobody's. Two lines for one fault is how a
+   *  page of findings becomes a page you skim. */
+  it("claims nothing where Slack has never been read", () => {
+    t = makeTestDb();
+    expect(slackKeepsNothing(t.db, NOW)).toHaveLength(0);
+  });
+});
+
+describe("captureIsCurrent", () => {
+  it("carries when the helper last spoke and how much it has tracked", () => {
     t = makeTestDb();
     helper(true);
-    slack("can you confirm the Q4 numbers?");
-    const [out] = everythingFlowing(t.db, NOW);
+    t.db
+      .insert(activitySessions)
+      .values({ startedAt: "2026-11-15T09:00:00.000Z", endedAt: "2026-11-15T09:05:00.000Z" })
+      .run();
+    const [out] = captureIsCurrent(t.db, NOW);
     expect(out.severity).toBe("good");
+    expect(out.detail).toContain("1 window tracked");
+  });
+
+  /** The line it replaced said "capture is running" off a row that had been written once, which
+   *  made it a claim about the past in the present tense. An hour is the whole of its warranty. */
+  it("will not vouch for a helper that stopped reporting an hour ago", () => {
+    t = makeTestDb();
+    recordHelperSeen(t.db, "2026-11-15T09:00:00.000Z", {
+      version: "1.0.0",
+      permissions: { accessibility: true, calendar: true, automation: {} },
+    });
+    expect(captureIsCurrent(t.db, NOW)).toHaveLength(0);
   });
 
   it("claims nothing while the permission is missing", () => {
     t = makeTestDb();
     helper(false);
-    slack("can you confirm the Q4 numbers?");
-    expect(everythingFlowing(t.db, NOW)).toHaveLength(0);
+    expect(captureIsCurrent(t.db, NOW)).toHaveLength(0);
   });
 });
 

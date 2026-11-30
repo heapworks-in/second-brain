@@ -18,7 +18,6 @@ import {
   CircleHelp,
   Settings,
   Table,
-  Lightbulb,
   type LucideIcon,
   MessageSquareText,
 } from "lucide-react";
@@ -28,7 +27,6 @@ const ICONS: Record<IconName, LucideIcon> = {
   home: House,
   desk: ClipboardList,
   debrief: MessageSquareText,
-  insight: Lightbulb,
   settings: Settings,
   planner: CalendarCheck,
   inbox: Inbox,

@@ -187,7 +187,7 @@ describe("TopBand and what is not working", () => {
     band({ planned: 1, meetings: 0, inbox: 0 }, undefined, undefined, undefined, undefined, undefined, [
       { id: "capture:no-accessibility", headline: "Accessibility is not granted, so nothing is being captured" },
     ]);
-    expect(screen.getByRole("link", { name: /Accessibility is not granted/ }).getAttribute("href")).toBe("/insights");
+    expect(screen.getByRole("link", { name: /Accessibility is not granted/ }).getAttribute("href")).toBe("/desk");
   });
 
   it("says nothing at all when nothing is blocked", () => {

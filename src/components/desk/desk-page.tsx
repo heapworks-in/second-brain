@@ -11,6 +11,8 @@ import { Button } from "../ui";
 import { PRIMARY_LABELS, dismissNote, groupIntoSections } from "./answers";
 import { KINDS, PRESSURE_EDGE, PRESSURE_LABEL, pressureOf } from "./kinds";
 import { SweepReadout } from "./sweep-readout";
+import { InsightsBand } from "@/components/insights/insights-band";
+import type { Insight } from "@/domain/insights";
 
 /** An origin that is not a path into this app -- a Slack permalink, a deep link into another app. */
 function external(href: string): boolean {
@@ -53,7 +55,9 @@ interface Answered {
  * worked top to bottom without touching the mouse -- which is what one-at-a-time was really
  * protecting, and it never needed the hiding to do it.
  */
-export function DeskPage({ initial }: { initial: DeskDTO }) {
+// `insights` defaults to none so a desk can be rendered from a payload alone, which is what
+// every test of the queue does and what the band is irrelevant to.
+export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insights?: Insight[] }) {
   const router = useRouter();
   const [desk, setDesk] = useState(initial);
   const [answered, setAnswered] = useState<Answered | null>(null);
@@ -232,6 +236,12 @@ export function DeskPage({ initial }: { initial: DeskDTO }) {
       </header>
 
       {sweep && <SweepReadout sweep={sweep} onDismiss={() => setSweep(null)} />}
+
+      {/* Above the queue, not in it: a card here has no answer to give, and the sweep readout
+          below the header is already the place this page puts things that are read rather than
+          decided. It is also the half that explains the other -- "no meeting is a meeting" is why
+          nothing is ever prepared -- so it reads first. */}
+      <InsightsBand insights={insights} />
 
       {ordered.length === 0 ? (
         // Two empty states, because they say different things: one is the end of a sitting and
