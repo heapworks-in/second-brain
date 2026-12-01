@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup } from "@testing-library/react";
+import { describe, it, expect, afterEach, vi } from "vitest";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import type { Insight } from "@/domain/insights";
 import { InsightsBand } from "./insights-band";
 
@@ -38,5 +38,23 @@ describe("InsightsBand", () => {
   it("names the severity for a screen reader, which cannot see the colour", () => {
     render(<InsightsBand insights={[insight({ severity: "blocked" })]} />);
     expect(screen.getByRole("heading", { name: /Not working/ })).toBeTruthy();
+  });
+});
+
+describe("a finding that points outside this app", () => {
+  /** The complaint that found this: a line counting eleven Slack messages whose only link went to
+   *  a settings page. There is no screen here that lists a message -- the message lives in Slack,
+   *  and following a `slack://` href in the page would navigate the app's own window. */
+  it("hands an external href to macOS rather than following it", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      calls.push(String(JSON.parse(String(init.body)).url));
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    render(<InsightsBand insights={[insight({ href: "slack://channel?id=C1&message=1.2", action: "Open it" })]} />);
+    expect(screen.queryByRole("link", { name: /Open it/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Open it/ }));
+    await waitFor(() => expect(calls).toEqual(["slack://channel?id=C1&message=1.2"]));
+    vi.unstubAllGlobals();
   });
 });

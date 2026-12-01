@@ -7,26 +7,13 @@ import { ArrowUpRight, BookOpen, Check, Clock, RefreshCw, X } from "lucide-react
 import type { DeskDTO, ProposalDTO } from "@/lib/dto";
 import type { SweepResult } from "@/domain/desk/sweep";
 import { relativeTime } from "@/lib/format";
+import { external, openOutside } from "@/lib/open-outside";
 import { Button } from "../ui";
 import { PRIMARY_LABELS, dismissNote, groupIntoSections } from "./answers";
 import { KINDS, PRESSURE_EDGE, PRESSURE_LABEL, pressureOf } from "./kinds";
 import { SweepReadout } from "./sweep-readout";
 import { InsightsBand } from "@/components/insights/insights-band";
 import type { Insight } from "@/domain/insights";
-
-/** An origin that is not a path into this app -- a Slack permalink, a deep link into another app. */
-function external(href: string): boolean {
-  return !href.startsWith("/");
-}
-
-/** Let macOS route it: `slack://` reaches the installed Slack, `https://` the default browser. */
-async function openOutside(href: string): Promise<void> {
-  await fetch("/api/open", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ url: href }),
-  });
-}
 
 /** How long the line offering to take an answer back stays on screen. */
 const UNDO_MS = 8000;

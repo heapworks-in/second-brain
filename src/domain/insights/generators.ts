@@ -1,7 +1,8 @@
-import { and, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { activitySessions, calendarEvents, conversations, observations, proposals, tasks } from "@/db/schema";
 import { getHelperState } from "@/domain/activity/helper-state";
+import { slackAppLink } from "@/domain/desk/origin";
 import { MINE } from "@/domain/tasks";
 import { addDays, localDay } from "@/domain/activity";
 import type { Insight, InsightGenerator } from "./types";
@@ -120,6 +121,18 @@ export const slackIsAllBroadcasts: InsightGenerator = (db) => {
       .where(and(eq(observations.source, "slack"), ne(observations.kind, "broadcast"))),
   );
   if (personal > 0) return [];
+  // The newest of them, so the line can be checked rather than taken on trust. A finding that
+  // counts eleven messages and offers a settings page instead of the messages is asking to be
+  // believed -- and there is no screen in this app that lists an observation, by design: the
+  // message lives in Slack, its text is dropped here after a fortnight, and `slack://` is the
+  // one link that reaches the real thing.
+  const newest = db
+    .select({ url: observations.url })
+    .from(observations)
+    .where(and(eq(observations.source, "slack"), isNotNull(observations.url)))
+    .orderBy(desc(observations.at))
+    .get();
+  const href = slackAppLink(newest?.url ?? null);
   return [
     {
       id: "slack:all-broadcasts",
@@ -127,8 +140,8 @@ export const slackIsAllBroadcasts: InsightGenerator = (db) => {
       headline: `All ${total} Slack messages read so far are @channel announcements`,
       detail:
         "A broadcast to a room is not somebody waiting on you, so none of them reach the desk. That is deliberate, and it means a quiet desk here is the right answer rather than a fault.",
-      href: "/settings",
-      action: "See how Slack is read",
+      href: href ?? "/settings",
+      action: href ? "Open the newest in Slack" : "See how Slack is read",
     },
   ];
 };

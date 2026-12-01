@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
 import { ArrowUpRight, CircleAlert, CircleCheck, Info } from "lucide-react";
 import type { Insight } from "@/domain/insights";
+import { external, openOutside } from "@/lib/open-outside";
 
 const TONE: Record<Insight["severity"], { icon: typeof Info; className: string; label: string }> = {
   blocked: { icon: CircleAlert, className: "text-danger", label: "Not working" },
@@ -22,6 +25,8 @@ const TONE: Record<Insight["severity"], { icon: typeof Info; className: string; 
  * "Working" lines are kept rather than hidden -- a band that is only ever bad news is one you
  * learn to skip, and then it is no better than the silence it was built to break.
  */
+const LOOK = "focus-ring rounded-sm mt-0.5 flex items-center gap-1 self-start text-[12px] text-fg-faint hover:text-fg";
+
 export function InsightsBand({ insights }: { insights: Insight[] }) {
   if (insights.length === 0) return null;
 
@@ -48,15 +53,25 @@ export function InsightsBand({ insights }: { insights: Insight[] }) {
                 <span className="sr-only"> — {tone.label}</span>
               </h3>
               <p className="m-0 text-[12.5px] text-fg-muted">{insight.detail}</p>
-              {insight.href && (
-                <Link
-                  href={insight.href}
-                  className="focus-ring rounded-sm mt-0.5 flex items-center gap-1 self-start text-[12px] text-fg-faint hover:text-fg"
-                >
-                  {insight.action ?? "Look"}
-                  <ArrowUpRight className="w-3 h-3 shrink-0" aria-hidden />
-                </Link>
-              )}
+              {insight.href &&
+                // A finding about Slack messages has to be able to reach them, and they only
+                // exist in Slack -- so an external href goes to macOS rather than being followed
+                // in this window, exactly as a card's origin does below it.
+                (external(insight.href) ? (
+                  <button
+                    type="button"
+                    onClick={() => void openOutside(insight.href!)}
+                    className={LOOK}
+                  >
+                    {insight.action ?? "Look"}
+                    <ArrowUpRight className="w-3 h-3 shrink-0" aria-hidden />
+                  </button>
+                ) : (
+                  <Link href={insight.href} className={LOOK}>
+                    {insight.action ?? "Look"}
+                    <ArrowUpRight className="w-3 h-3 shrink-0" aria-hidden />
+                  </Link>
+                ))}
             </div>
           </article>
         );
