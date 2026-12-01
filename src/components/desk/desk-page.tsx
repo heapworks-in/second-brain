@@ -389,7 +389,7 @@ function Row({
             // A row's origin can be outside the app -- a Slack message lives in Slack. Following
             // one as a link navigates the window showing it, which in the desktop shell is the
             // app's own: clicking a Slack row replaced Second Brain with Slack's web client. An
-            // external one is handed to macOS instead, which routes `slack://` to the real app.
+            // external one is handed to macOS instead, which opens a Slack permalink in Slack.
             external(card.origin.href) ? (
               <button
                 type="button"

@@ -550,8 +550,9 @@ final class SlackReader {
             channel: channel,
             sender: first.element.value,
             text: String(text.prefix(4000)),
-            // Rebuilt rather than read: an Activity row has no link. Slack's client URLs take the
-            // ts with its dot removed.
+            // Rebuilt rather than read: an Activity row has no link. Only the ids matter -- the
+            // server turns this into a `/archives/<channel>/p<ts>` permalink, which is the one
+            // shape that addresses a message, and the only one Slack's own clients hand out.
             url: team.map { "https://app.slack.com/client/\($0)/\(channel)/p\(ts.replacingOccurrences(of: ".", with: ""))" },
             context: title.flatMap { capture(hashName, $0, 1) }.map { "#\($0)" })
     }

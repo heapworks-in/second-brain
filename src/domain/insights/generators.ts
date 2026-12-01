@@ -2,7 +2,7 @@ import { and, desc, eq, gte, isNotNull, ne, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
 import { activitySessions, calendarEvents, conversations, observations, proposals, tasks } from "@/db/schema";
 import { getHelperState } from "@/domain/activity/helper-state";
-import { slackAppLink } from "@/domain/desk/origin";
+import { slackMessageLink } from "@/domain/desk/origin";
 import { MINE } from "@/domain/tasks";
 import { addDays, localDay } from "@/domain/activity";
 import type { Insight, InsightGenerator } from "./types";
@@ -124,7 +124,7 @@ export const slackIsAllBroadcasts: InsightGenerator = (db) => {
   // The newest of them, so the line can be checked rather than taken on trust. A finding that
   // counts eleven messages and offers a settings page instead of the messages is asking to be
   // believed -- and there is no screen in this app that lists an observation, by design: the
-  // message lives in Slack, its text is dropped here after a fortnight, and `slack://` is the
+  // message lives in Slack, its text is dropped here after a fortnight, and a permalink is the
   // one link that reaches the real thing.
   const newest = db
     .select({ url: observations.url })
@@ -132,7 +132,7 @@ export const slackIsAllBroadcasts: InsightGenerator = (db) => {
     .where(and(eq(observations.source, "slack"), isNotNull(observations.url)))
     .orderBy(desc(observations.at))
     .get();
-  const href = slackAppLink(newest?.url ?? null);
+  const href = slackMessageLink(newest?.url ?? null);
   return [
     {
       id: "slack:all-broadcasts",

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { makeTestDb, type TestDb } from "@/test/db";
 import { containers, tasks } from "@/db/schema";
-import { originOf, slackAppLink } from "./origin";
+import { originOf, slackMessageLink } from "./origin";
 
 let t: TestDb;
 afterEach(() => t?.cleanup());
@@ -65,16 +65,16 @@ describe("originOf", () => {
     ).toEqual({ label: "#project-atlas", href: "https://app.slack.com/client/T1/C1/p1" });
   });
 
-  it("sends a Slack ask to the Slack app, not to a browser inside this one", () => {
-    // An https permalink navigates whatever window is showing it -- in the desktop shell, this
-    // app's own. The deep link is what macOS hands to the installed Slack.
+  it("gives a Slack ask the permalink shape, which is the only one that addresses a message", () => {
+    // The Activity reader rebuilds a client url from ids because the row carries no link. Only
+    // `/archives/<channel>/p<ts>` lands on the message itself; everything else lands near it.
     t = makeTestDb();
     expect(
       originOf(t.db, "ask_unanswered", {
         context: "#project-atlas",
         url: "https://app.slack.com/client/T0H7I8J9K/C0A1B2C3D/p1794429455856259",
       }),
-    ).toEqual({ label: "#project-atlas", href: "slack://channel?id=C0A1B2C3D&message=1794429455.856259&team=T0H7I8J9K" });
+    ).toEqual({ label: "#project-atlas", href: "https://slack.com/archives/C0A1B2C3D/p1794429455856259" });
   });
 
   it("falls back to who asked when Slack gave no channel", () => {
@@ -90,7 +90,7 @@ describe("originOf", () => {
         context: "#project-atlas",
         url: "https://app.slack.com/client/T0H7I8J9K/C0A1B2C3D/p1794429455856259",
       }),
-    ).toEqual({ label: "#project-atlas", href: "slack://channel?id=C0A1B2C3D&message=1794429455.856259&team=T0H7I8J9K" });
+    ).toEqual({ label: "#project-atlas", href: "https://slack.com/archives/C0A1B2C3D/p1794429455856259" });
     // No actor to fall back on: the actor is me, and "Avinash" is not a useful label on my own
     // board.
     expect(originOf(t.db, "reply_awaited", {})).toEqual({ label: "Slack", href: null });
@@ -140,26 +140,27 @@ describe("originOf", () => {
   });
 });
 
-describe("slackAppLink", () => {
-  it("rebuilds the timestamp a permalink flattened", () => {
-    // `p1794429455856259` is one run of digits; Slack wants `1794429455.856259` back.
-    expect(slackAppLink("https://app.slack.com/client/T0H7I8J9K/C0A1B2C3D/p1794429455856259")).toBe(
-      "slack://channel?id=C0A1B2C3D&message=1794429455.856259&team=T0H7I8J9K",
+describe("slackMessageLink", () => {
+  /** It used to build `slack://channel?id=…&message=…`, which opened the channel and ignored the
+   *  message, because Slack's deep-link scheme has no message form to ignore it with. */
+  it("turns an Activity row's rebuilt client url into a permalink that addresses the message", () => {
+    expect(slackMessageLink("https://app.slack.com/client/T0H7I8J9K/C0A1B2C3D/p1794429455856259")).toBe(
+      "https://slack.com/archives/C0A1B2C3D/p1794429455856259",
     );
   });
 
-  it("handles a channel row's archives link, which carries no team", () => {
-    expect(slackAppLink("https://acme.slack.com/archives/C0A1B2C3D/p1794429455856259")).toBe(
-      "slack://channel?id=C0A1B2C3D&message=1794429455.856259",
-    );
+  it("keeps a permalink the reader read off Slack's own href, subdomain and all", () => {
+    // One redirect shorter than the bare `slack.com` form, and already exactly right.
+    const permalink = "https://acme.slack.com/archives/C0A1B2C3D/p1794429455856259";
+    expect(slackMessageLink(permalink)).toBe(permalink);
   });
 
   it("hands back anything it does not recognise rather than mangling it", () => {
     // A url from an adaptor this file has never seen must still open, just not as Slack.
-    expect(slackAppLink("https://example.com/thread/9")).toBe("https://example.com/thread/9");
-    expect(slackAppLink("https://app.slack.com/client/T0H7I8J9K/activity-inbox")).toBe(
+    expect(slackMessageLink("https://example.com/thread/9")).toBe("https://example.com/thread/9");
+    expect(slackMessageLink("https://app.slack.com/client/T0H7I8J9K/activity-inbox")).toBe(
       "https://app.slack.com/client/T0H7I8J9K/activity-inbox",
     );
-    expect(slackAppLink(null)).toBeNull();
+    expect(slackMessageLink(null)).toBeNull();
   });
 });

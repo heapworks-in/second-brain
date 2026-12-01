@@ -98,7 +98,7 @@ describe("DeskPage", () => {
     render(
       <DeskPage
         initial={desk({
-          proposals: [card({ origin: { label: "#project-atlas", href: "slack://channel?id=C1&message=1.2" } })],
+          proposals: [card({ origin: { label: "#project-atlas", href: "https://slack.com/archives/C1/p1794429455856259" } })],
           open: 1,
         })}
       />,
@@ -106,7 +106,7 @@ describe("DeskPage", () => {
     expect(screen.queryByRole("link", { name: /project-atlas/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /project-atlas/ }));
     await waitFor(() =>
-      expect(calls.at(-1)).toMatchObject({ url: "/api/open", method: "POST", body: { url: "slack://channel?id=C1&message=1.2" } }),
+      expect(calls.at(-1)).toMatchObject({ url: "/api/open", method: "POST", body: { url: "https://slack.com/archives/C1/p1794429455856259" } }),
     );
   });
 

@@ -37,26 +37,35 @@ function str(value: unknown): string | null {
 }
 
 /**
- * A Slack permalink is an `https://` URL, and following one navigates whatever is showing it --
- * in the desktop shell that is the app's own window, which is how clicking a row turned Second
- * Brain into a Slack browser. `slack://` is the scheme macOS routes to the installed app, where
- * the message already is and where answering it is possible.
+ * The link that lands on a Slack *message* rather than near it.
  *
- * Both shapes the reader produces are handled: an Activity row's rebuilt
- * `app.slack.com/client/<team>/<channel>/p<ts>` and a channel row's own
- * `<workspace>.slack.com/archives/<channel>/p<ts>`, which carries no team id. Slack resolves a
- * message without one; anything unrecognised is handed back untouched rather than mangled.
+ * This used to build `slack://channel?id=…&message=…&team=…`, on the reasoning that `slack://` is
+ * the scheme macOS routes to the installed app. It does, and the app opened the right channel and
+ * ignored the message -- because Slack's deep-link scheme has no message form at all. The
+ * documented set is `open`, `channel`, `user`, `app`, `file` and `share-file`, keyed on ids only,
+ * and an unrecognised parameter is dropped rather than refused. So `message=` was a parameter we
+ * invented, and the one link in this app that claimed to reach a message never could.
+ *
+ * `/archives/<channel>/p<ts>` is Slack's own permalink shape -- what `chat.getPermalink` returns
+ * and what "Copy link" puts on the clipboard -- and it is the only thing that addresses a message.
+ * It needs no workspace subdomain: `slack.com` resolves a bare channel id and timestamp
+ * (`/signin?redir=%2Farchives%2FC…%2Fp…%3Fperma%3D…`), so an Activity row, which carries no
+ * permalink and no subdomain to rebuild one from, still gets a working link. Where the reader read
+ * a real permalink off Slack's own href the original is kept, subdomain and all, since that is one
+ * redirect shorter.
+ *
+ * This is an `https://` url and goes to `/api/open` like the rest, so macOS routes it and the app's
+ * own window is never navigated -- which was the other half of why `slack://` looked like the
+ * answer. Anything unrecognised is handed back untouched rather than mangled.
  */
-const PERMALINK = /^https:\/\/(?:app\.slack\.com\/client\/(T[A-Z0-9]+)|[a-z0-9-]+\.slack\.com)\/(?:archives\/)?([CDG][A-Z0-9]+)\/p(\d{10})(\d{6})/i;
+const PERMALINK = /^https:\/\/(?:app\.slack\.com\/client\/T[A-Z0-9]+|[a-z0-9-]+\.slack\.com)\/(archives\/)?([CDG][A-Z0-9]+)\/p(\d{16})/i;
 
-export function slackAppLink(url: string | null): string | null {
+export function slackMessageLink(url: string | null): string | null {
   if (url === null) return null;
   const m = PERMALINK.exec(url);
   if (!m) return url;
-  const [, team, channel, seconds, micro] = m;
-  const query = new URLSearchParams({ id: channel, message: `${seconds}.${micro}` });
-  if (team) query.set("team", team);
-  return `slack://channel?${query}`;
+  const [, archives, channel, ts] = m;
+  return archives ? url : `https://slack.com/archives/${channel}/p${ts}`;
 }
 
 /**
@@ -83,13 +92,13 @@ export function originOf(db: DB, kind: ProposalKind, payload: Record<string, unk
     case "ask_unanswered": {
       // The permalink back into Slack, which is the only place the message itself exists.
       const label = str(payload.context) ?? str(payload.actorName) ?? "Slack";
-      return { label, href: slackAppLink(str(payload.url)) };
+      return { label, href: slackMessageLink(str(payload.url)) };
     }
 
     case "reply_awaited": {
       // Where I said it, which is where I would go to say it again.
       const label = str(payload.context) ?? "Slack";
-      return { label, href: slackAppLink(str(payload.url)) };
+      return { label, href: slackMessageLink(str(payload.url)) };
     }
 
     case "capture_unfiled": {
