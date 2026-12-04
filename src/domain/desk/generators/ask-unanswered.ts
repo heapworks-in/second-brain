@@ -27,6 +27,23 @@ export function judgedAsk(meta: string): string | null {
   }
 }
 
+/**
+ * Whether a card about this message could be acted on at all.
+ *
+ * The raw text of an observation lives for fourteen days and is then dropped, deliberately --
+ * nothing somebody said in a window is kept permanently unless a proposal made from it was
+ * accepted. A card outliving that text is fine as long as it can still point at the message: a
+ * judged phrase says what was wanted, a URL opens the thing itself. With neither, the card is
+ * "Somebody asked something", which names no question, reaches nothing, and can only be
+ * dismissed -- a nag with no referent. Those are not raised.
+ *
+ * The three facts are checked in the order they survive: the judgement outlives the text, and
+ * the link outlives both.
+ */
+export function hasSomethingToGoOn(row: { meta: string; text: string | null; url: string | null }): boolean {
+  return judgedAsk(row.meta) !== null || (row.text ?? "") !== "" || (row.url ?? "") !== "";
+}
+
 /** Trim a message to something readable on one line without cutting mid-word. */
 export function oneLine(text: string, max = 90): string {
   const flat = text.replace(/\s+/g, " ").trim();
@@ -90,11 +107,13 @@ export const askUnanswered: Generator = (db, now) => {
   return rows.flatMap(({ row }) => {
     const hours = (now.getTime() - Date.parse(row.at)) / 3_600_000;
     if (!Number.isFinite(hours) || hours < waitHours) return [];
+    if (!hasSomethingToGoOn(row)) return [];
     const days = Math.floor(hours / 24);
     const who = row.actorName ?? (row.actorHandle ? `@${row.actorHandle}` : "Somebody");
     const where = row.context ? ` in ${row.context}` : "";
     // A message past its TTL has had its text dropped, so the card says where it was rather
-    // than pretending to quote something that is no longer held.
+    // than pretending to quote something that is no longer held. Reachable only when a URL
+    // survived to open it with -- `hasSomethingToGoOn` has already dropped the rest.
     const what = judgedAsk(row.meta) ?? (row.text ? oneLine(row.text) : `${who} asked something${where}`);
     const waited = days >= 1 ? `${days === 1 ? "a day" : `${days} days`}` : `${Math.floor(hours)}h`;
     return [

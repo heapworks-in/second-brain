@@ -391,7 +391,7 @@ for (const [title, cid, body] of notes) {
 }
 
 /** One note carrying a finished distillation, so the Distill surface has something to show. */
-const distilled = (() => {
+{
   const body =
     "Spent the morning reading the logical replication docs properly rather than skimming them. The thing I had wrong: a publication does not have to cover the whole database, and a subscription can be created with copy_data false when the backfill has already been done by other means. That is exactly our case -- we are backfilling with the bulk loader, so the subscription only has to carry the tail. It also means we can bring tables over one at a time and verify each one before adding the next, rather than one enormous switch. The catch is sequences: logical replication does not carry them, so every sequence has to be set by hand on the Postgres side before the cutover or the first insert collides.";
   const id = item("note", "Logical replication, read properly", {
@@ -415,8 +415,7 @@ const distilled = (() => {
     }),
   });
   indexItem(id, body);
-  return id;
-})();
+}
 
 const links = [
   ["Logical replication — PostgreSQL docs", "https://www.postgresql.org/docs/current/logical-replication.html", P.dist, "Logical replication is a method of replicating data objects and their changes, based upon their replication identity. We use the term logical in contrast to physical replication, which uses exact block addresses and byte-by-byte replication."],

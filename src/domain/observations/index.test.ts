@@ -209,7 +209,7 @@ describe("ingestBatch and the conversation behind a message", () => {
     try {
       const priya = createPerson(t.db, { name: "Priya Raman" });
       ingestObservations(t.db, [obs({ externalId: "C1/1", actorName: "Priya Raman" })], NOW);
-      ingestObservations(t.db, [obs({ externalId: "C1/2", actorName: "VanBot" })], NOW);
+      ingestObservations(t.db, [obs({ externalId: "C1/2", actorName: "Buildbot" })], NOW);
       const rows = t.db.select().from(observations).orderBy(observations.externalId).all();
       expect(rows[0].personId).toBe(priya.id);
       expect(rows[1].personId).toBeNull();

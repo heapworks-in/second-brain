@@ -3,7 +3,7 @@ import { conversations, observations } from "@/db/schema";
 import { iSpokeSince, theySpokeSince } from "@/domain/conversations";
 import { threshold } from "../thresholds";
 import type { Generator } from "../types";
-import { judgedAsk, oneLine } from "./ask-unanswered";
+import { hasSomethingToGoOn, judgedAsk, oneLine } from "./ask-unanswered";
 
 /** The same cap, for the same reason: one import must not be able to fill the desk. */
 const REPLY_CAP = 20;
@@ -61,10 +61,13 @@ export const replyAwaited: Generator = (db, now) => {
   return rows.flatMap(({ row }) => {
     const hours = (now.getTime() - Date.parse(row.at)) / 3_600_000;
     if (!Number.isFinite(hours) || hours < waitHours) return [];
+    // The same rule as the inbound half: a question with no words left and no link to it is one
+    // you cannot go and chase, so it is not raised.
+    if (!hasSomethingToGoOn(row)) return [];
     const days = Math.floor(hours / 24);
     const where = row.context ? ` in ${row.context}` : "";
     // Past the TTL the text is gone, so the card says where it was rather than quoting something
-    // it no longer holds.
+    // it no longer holds. Reachable only when a URL survived to open it with.
     const what = judgedAsk(row.meta) ?? (row.text ? oneLine(row.text) : `Something you asked${where}`);
     const waited = days >= 1 ? `${days === 1 ? "a day" : `${days} days`}` : `${Math.floor(hours)}h`;
     return [

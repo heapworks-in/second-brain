@@ -109,7 +109,7 @@ final class SlackReader {
     /// `https://app.slack.com/client/T0H7I8J9K/activity-inbox` -- needed to rebuild a permalink an
     /// Activity row does not carry.
     private static let teamId = try! NSRegularExpression(pattern: #"/client/(T[A-Z0-9]+)"#)
-    /// `your-next-job (Channel) - Acme - Slack` -- the name, then what kind of thing it is.
+    /// `platform (Channel) - Acme - Slack` -- the name, then what kind of thing it is.
     private static let windowTitle = try! NSRegularExpression(pattern: #"^(.+?) \(([^)]+)\)"#)
     /// Slack's own account control, which is the one place it writes your display name down.
     private static let userButton = try! NSRegularExpression(pattern: #"^User:\s*(.+?)\s*$"#)
@@ -418,7 +418,7 @@ final class SlackReader {
         return name
     }
 
-    /// Where Slack says I am, from its window title: `your-next-job (Channel) - Acme - Slack`, or a
+    /// Where Slack says I am, from its window title: `platform (Channel) - Acme - Slack`, or a
     /// person's name for a DM. Read against a real workspace, which is how the hash came to be added
     /// here rather than expected in the title -- Slack does not put one there.
     private static func viewName(_ window: AXUIElement) -> String? {

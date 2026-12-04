@@ -121,8 +121,16 @@ describe("replyAwaited", () => {
 
   it("names where it was said when the text has aged out", () => {
     t = makeTestDb();
-    asked({ text: "" });
+    asked({ text: "", url: "https://acme.slack.com/archives/C1/p1794429455100200" });
     expect(replyAwaited(t.db, NOW)[0].title).toBe("Something you asked in #project-atlas");
+  });
+
+  it("raises nothing for a question with no words left and no link to it", () => {
+    // The same rule as the inbound half: a card that can neither say what was asked nor open the
+    // place it was asked is one whose only move is dismissal.
+    t = makeTestDb();
+    asked({ text: "", url: null });
+    expect(replyAwaited(t.db, NOW)).toEqual([]);
   });
 
   it("says nothing about a question already turned into a follow-up", () => {

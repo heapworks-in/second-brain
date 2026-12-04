@@ -69,9 +69,10 @@ describe("askUnanswered", () => {
 
   it("names where it was when the text has aged out", () => {
     // Past the TTL the text is gone, and the card must not pretend to quote what is no longer
-    // held -- but the ask itself is still owed, so it keeps its place.
+    // held -- but the ask itself is still owed, so it keeps its place as long as the link that
+    // opens it survived.
     t = makeTestDb();
-    ask({ text: "" });
+    ask({ text: "", url: "https://acme.slack.com/archives/C1/p1794429455100200" });
     const [draft] = askUnanswered(t.db, NOW);
     expect(draft.title).toBe("Priya Raman asked something in #project-atlas");
   });
@@ -182,5 +183,23 @@ describe("askUnanswered and a model's verdict", () => {
     t = makeTestDb();
     ask({ meta: { judge: { ask: true, what: "confirm the Q4 numbers" } } });
     expect(askUnanswered(t.db, NOW)[0].title).toBe("confirm the Q4 numbers");
+  });
+});
+
+/* The text of an observation is dropped after fourteen days on purpose. These are about what is
+ * left of a card once it has been: enough to chase, or nothing at all. */
+describe("askUnanswered past the text's TTL", () => {
+  it("keeps one a model had already read, which outlives the words it read", () => {
+    t = makeTestDb();
+    ask({ text: "", url: null, meta: { judge: { ask: true, what: "confirm the Q4 numbers" } } });
+    expect(askUnanswered(t.db, NOW)[0].title).toBe("confirm the Q4 numbers");
+  });
+
+  it("raises nothing for an ask with no words left and no link to it", () => {
+    // "Somebody asked something" names no question and reaches nothing: the only thing that can
+    // be done with that card is dismiss it, and a card whose only move is dismissal is a nag.
+    t = makeTestDb();
+    ask({ text: "", url: null });
+    expect(askUnanswered(t.db, NOW)).toEqual([]);
   });
 });

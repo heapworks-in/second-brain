@@ -130,7 +130,7 @@ if args.contains("--slack-self-check") {
     // Who I am, read off Slack's own account control rather than typed into Settings. Captured
     // verbatim from a real workspace; the negatives are the other pop-up buttons in that window,
     // any of which read as a person would claim somebody else's messages as mine.
-    for (label, want) in [("User: Avinash Vundyala", "Avinash Vundyala"), ("User: vanhack-cecilia", "vanhack-cecilia"),
+    for (label, want) in [("User: Dana Whitfield", "Dana Whitfield"), ("User: acme-cecilia", "acme-cecilia"),
                           ("User:   Spaced Name  ", "Spaced Name"), ("Workspace: Acme", nil), ("User:", nil), ("", nil)]
         as [(String, String?)] {
         let got = SlackReader.displayName(fromUserButton: label)
@@ -174,18 +174,18 @@ if args.contains("--slack-self-check") {
     // expensive direction -- somebody else's ask filed as a question of mine disappears from the
     // part of the desk that owes them a reply.
     typealias M = SlackReader.Message
-    let me: Set<String> = ["avinash", "avinash vundyala"]
+    let me: Set<String> = ["dana", "dana whitfield"]
     let conversation = SlackReader.carrySenders([
-        M(ts: "1794429455.100000", channel: "C1", sender: "Avinash Vundyala", text: "did the deploy go out?", url: nil, context: nil),
+        M(ts: "1794429455.100000", channel: "C1", sender: "Dana Whitfield", text: "did the deploy go out?", url: nil, context: nil),
         // Slack omits the sender on a run, so this one is mine too -- and it supersedes the above.
         M(ts: "1794429460.100000", channel: "C1", sender: nil, text: "or is it still queued?", url: nil, context: nil),
-        M(ts: "1794429470.100000", channel: "C1", sender: "Avinash Vundyala", text: "thanks, all clear", url: nil, context: nil),
+        M(ts: "1794429470.100000", channel: "C1", sender: "Dana Whitfield", text: "thanks, all clear", url: nil, context: nil),
         // A different conversation: an unnamed row here must NOT inherit my name.
         M(ts: "1794429480.100000", channel: "C2", sender: nil, text: "can you confirm the Q4 numbers?", url: nil, context: nil),
-        M(ts: "1794429490.100000", channel: "C3", sender: "Avinash", text: "any update on the creds?", url: nil, context: nil),
+        M(ts: "1794429490.100000", channel: "C3", sender: "Dana", text: "any update on the creds?", url: nil, context: nil),
         M(ts: "1794429495.100000", channel: "C4", sender: "Priya Raman", text: "are we still on for Friday?", url: nil, context: nil),
     ])
-    guard conversation[1].sender == "Avinash Vundyala", conversation[3].sender == nil else {
+    guard conversation[1].sender == "Dana Whitfield", conversation[3].sender == nil else {
         log("FAIL: the sender carried across a conversation boundary"); exit(1)
     }
     let questions = SlackReader.ownQuestions(conversation, mine: me)

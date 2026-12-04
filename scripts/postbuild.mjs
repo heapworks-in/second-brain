@@ -40,6 +40,14 @@ export const scrub = (text, root, anon = ANON) => text.split(root).join(anon);
 /** The generated files that record where the build ran. Relative to .next/standalone. */
 const GENERATED = ["server.js", ".next/required-server-files.json"];
 
+/* Swept into the payload by the same tracer fallback described in next.config.ts, and read by
+ * nothing once the app is built: the server runs the compiled .next, not the TypeScript it came
+ * from. Shipping them cost about 12MB of every dmg -- and `src/` carries the tests, so a public
+ * download also carried every fixture in them. Kept deliberately, by contrast: `drizzle/` (the
+ * migrations, found at runtime through the dynamic path that causes all this), `helper/` (Swift
+ * sources the first launch compiles), `scripts/`, and the two example JSON files. */
+const SWEPT_IN = ["desktop", "docs", "site", "src", "tsconfig.tsbuildinfo"];
+
 /* `build/` is far too common a directory name to go on by itself: next/dist/build holds real
  * source, and deleting it cost a smoke test run with 12 failing routes and
  * "Cannot find module '../build/output/log'". config.gypi is the honest marker -- node-gyp writes
@@ -128,16 +136,12 @@ function checkApp(bundle) {
   demandClean(bundle, "app bundle");
 }
 
-function main({ payload = false } = {}) {
+function main() {
   if (!fs.existsSync(STANDALONE)) return;   // not a standalone build; nothing to clean
 
-  if (!payload) {
-    const nested = path.join(STANDALONE, "desktop");
-    if (fs.existsSync(nested)) {
-      fs.rmSync(nested, { recursive: true, force: true });
-      console.log("[postbuild] removed .next/standalone/desktop (Turbopack traced the Rust build dir)");
-    }
-  }
+  const swept = SWEPT_IN.filter((rel) => fs.existsSync(path.join(STANDALONE, rel)));
+  for (const rel of swept) fs.rmSync(path.join(STANDALONE, rel), { recursive: true, force: true });
+  if (swept.length) console.log(`[postbuild] removed ${swept.join(", ")} from the payload (traced in, never read)`);
 
   pruneGypScratch();
   scrubGenerated();
@@ -190,4 +194,4 @@ function selfCheck() {
 const appFlag = process.argv.indexOf("--app");
 if (process.argv.includes("--self-check")) selfCheck();
 else if (appFlag !== -1) checkApp(process.argv[appFlag + 1]);
-else main({ payload: process.argv.includes("--payload") });
+else main();   // --payload is the same work over again, after the recipe's copies
