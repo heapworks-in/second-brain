@@ -6,11 +6,15 @@ import { startOfLocalDay } from "@/lib/time";
 import { dismissRate, BOARD_CEILING } from "./rank";
 import { originOf } from "./origin";
 import { openProposals } from "./reconcile";
+import { destinationOf, rowsFor } from "./rows";
 import { briefsFor } from "@/domain/knowledge/brief";
 
 export { BOARD_CEILING } from "./rank";
 export { reconcileProposals, openProposals } from "./reconcile";
 export { decideProposal, undoProposal, DeskError } from "./decide";
+export type { Subset } from "./decide";
+export { rowsFor } from "./rows";
+export type { DeskRow } from "./rows";
 export type { ProposalDraft, Generator } from "./types";
 
 /**
@@ -58,6 +62,7 @@ export function deskPayload(db: DB, now: Date): DeskDTO {
 
   // One query for the page's worth, not one per card.
   const briefs = briefsFor(db, rows.map((r) => r.id));
+  const covered = rowsFor(db, rows, now);
 
   const list: ProposalDTO[] = rows.map((r) => ({
     id: r.id,
@@ -70,6 +75,8 @@ export function deskPayload(db: DB, now: Date): DeskDTO {
     dismissRate: rates.get(r.kind) ?? 0,
     count: countOf(r.payload),
     origin: originOf(db, r.kind, parsePayload(r.payload)),
+    destination: destinationOf(r),
+    rows: covered.get(r.id) ?? [],
     brief: briefOf(briefs.get(r.id)),
   }));
 

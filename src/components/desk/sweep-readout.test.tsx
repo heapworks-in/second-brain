@@ -12,6 +12,7 @@ function sweep(over: Partial<SweepResult> = {}): SweepResult {
     refreshed: 6,
     openedByKind: {},
     forgotten: 0,
+    drafted: 0,
     ms: 9,
     briefing: false,
     probes: [

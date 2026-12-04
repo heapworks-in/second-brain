@@ -89,7 +89,7 @@ function planForToday(db: DB, taskIds: number[], now: Date, label: (added: numbe
  * the person has, so accepting means "take me to the place that asks" -- and the undo is simply
  * that the proposal goes back on the desk.
  */
-function commit(db: DB, proposal: Proposal, now: Date): { label: string; href?: string; undo: () => void } {
+function commit(db: DB, proposal: Proposal, now: Date, subset: Subset = {}): { label: string; href?: string; undo: () => void } {
   switch (proposal.kind) {
     case "meeting_unprepared": {
       const p = payloadOf<{ eventId: number; title: string; startsAt: string; containerId: number | null; attendeeNames: string[]; organizer: string }>(proposal);
@@ -170,7 +170,11 @@ function commit(db: DB, proposal: Proposal, now: Date): { label: string; href?: 
     case "task_overdue": {
       // One card may stand for one task or for a whole container's worth of them.
       const p = payloadOf<{ taskId?: number; taskIds?: number[] }>(proposal);
-      const ids = p.taskIds ?? (p.taskId === undefined ? [] : [p.taskId]);
+      const all = p.taskIds ?? (p.taskId === undefined ? [] : [p.taskId]);
+      // Narrowed to what is still ticked, when the caller ticked. Intersected rather than trusted:
+      // an id that is not on this card has no business being planned by it.
+      const ids = subset.only === undefined ? all : all.filter((id) => subset.only!.includes(id));
+      if (ids.length === 0) throw new DeskError("Nothing on that card is still selected", 409);
       // The dates are pointedly NOT moved. Re-dating here would make the card disappear by
       // rewriting the evidence that produced it, and a due date that silently slides is the thing
       // that let eight of these pile up unnoticed. Accepting says when the work happens; the date
@@ -278,7 +282,19 @@ function commit(db: DB, proposal: Proposal, now: Date): { label: string; href?: 
  * action taken here -- it is `dismissRate` reading this row the next time the kind is ranked,
  * which is why a dismissal can be undone by hand and the lesson goes with it.
  */
-export function decideProposal(db: DB, id: number, decision: Decision, now: Date): Decided {
+/**
+ * Accepting part of a grouped card.
+ *
+ * A card that stands for ten overdue tasks is one decision with ten rows under it, and the sheet
+ * lets you untick a row you disagree with. `only` is that subset, by the id the payload already
+ * carries; left out, the card acts on everything it covers, which is what every caller before the
+ * sheet did and still does.
+ */
+export interface Subset {
+  only?: number[];
+}
+
+export function decideProposal(db: DB, id: number, decision: Decision, now: Date, subset: Subset = {}): Decided {
   const proposal = db.select().from(proposals).where(eq(proposals.id, id)).get();
   if (!proposal) throw new DeskError(`Proposal ${id} not found`, 404);
   if (proposal.state !== "open") throw new DeskError("That has already been answered", 409);
@@ -297,7 +313,7 @@ export function decideProposal(db: DB, id: number, decision: Decision, now: Date
     return { proposal: { ...proposal, state: "dismissed", decidedAt: at }, label: "Won't ask again" };
   }
 
-  const { label, href, undo } = commit(db, proposal, now);
+  const { label, href, undo } = commit(db, proposal, now, subset);
   try {
     db.update(proposals).set({ state: "accepted", decidedAt: at }).where(eq(proposals.id, id)).run();
   } catch (err) {

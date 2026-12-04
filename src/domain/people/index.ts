@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { items, people, itemPeople, type Item, type Person } from "@/db/schema";
+import { items, observations, people, itemPeople, type Item, type Person } from "@/db/schema";
 import { slugify } from "@/domain/containers";
 import { extractMentions } from "@/lib/mentions";
 import { nowIso } from "@/lib/time";
@@ -17,7 +17,8 @@ export class PersonError extends Error {
   }
 }
 
-function uniqueSlug(db: DB, name: string, excludeId?: number): string {
+/** Exported for the drafting pass, which inserts people without going through `createPerson`. */
+export function uniqueSlug(db: DB, name: string, excludeId?: number): string {
   const base = slugify(name);
   let candidate = base;
   for (let n = 2; ; n++) {
@@ -57,8 +58,15 @@ export function getPersonBySlug(db: DB, slug: string): Person | undefined {
   return db.select().from(people).where(eq(people.slug, slug)).get();
 }
 
+/**
+ * The roster: people you have confirmed.
+ *
+ * Drafts and discards are excluded here rather than at each call site, because every count,
+ * picker and mention list in the app reads through this one function -- and a drafted name
+ * appearing in a picker would be this asserting that somebody exists before you said so.
+ */
 export function listPeople(db: DB): (Person & { itemCount: number; lastContact: string | null; meetingCount: number })[] {
-  const rows = db.select().from(people).orderBy(asc(people.name)).all();
+  const rows = db.select().from(people).where(eq(people.status, "confirmed")).orderBy(asc(people.name)).all();
   const counts = db
     .select({
       personId: itemPeople.personId,
@@ -101,6 +109,47 @@ export function updatePerson(
   return row;
 }
 
+/**
+ * Keep a drafted person, with whatever you corrected on the way in.
+ *
+ * It also claims their observations: `person_id` on every row from that handle, which is what
+ * makes the next thing they send attach to them instead of starting another draft.
+ */
+export function confirmPerson(db: DB, id: number): Person {
+  const current = getPerson(db, id);
+  if (!current) throw new PersonError(`Person ${id} not found`, 404);
+  return db.transaction((tx) => {
+    const row = tx.update(people).set({ status: "confirmed", updatedAt: nowIso() }).where(eq(people.id, id)).returning().get();
+    if (!row) throw new PersonError(`Person ${id} not found`, 404);
+    const handle = current.sourceRef.split(":").slice(1).join(":");
+    const source = current.sourceRef.split(":")[0];
+    if (handle) {
+      tx.update(observations)
+        .set({ personId: id, updatedAt: nowIso() })
+        .where(and(eq(observations.source, source!), eq(observations.actorHandle, handle)))
+        .run();
+    }
+    return row;
+  });
+}
+
+/**
+ * Throw a draft away without forgetting that you did.
+ *
+ * The row stays, which is the point: the drafting pass skips any handle it already has a person
+ * for, in any state, so a name you have refused is never offered a second time. A person you
+ * entered yourself is deleted rather than tombstoned -- there is nothing to re-draft them from.
+ */
+export function discardPerson(db: DB, id: number): void {
+  const current = getPerson(db, id);
+  if (!current) throw new PersonError(`Person ${id} not found`, 404);
+  if (current.sourceRef === "") {
+    deletePerson(db, id);
+    return;
+  }
+  db.update(people).set({ status: "discarded", updatedAt: nowIso() }).where(eq(people.id, id)).run();
+}
+
 export function deletePerson(db: DB, id: number): void {
   if (!getPerson(db, id)) throw new PersonError(`Person ${id} not found`, 404);
   db.delete(people).where(eq(people.id, id)).run();
@@ -128,6 +177,8 @@ export function getItemPeople(db: DB, itemId: number): Person[] {
       organization: people.organization,
       team: people.team,
       title: people.title,
+      sourceRef: people.sourceRef,
+      status: people.status,
       createdAt: people.createdAt,
       updatedAt: people.updatedAt,
     })

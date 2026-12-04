@@ -101,6 +101,16 @@ export type PredictionUnit = (typeof PREDICTION_UNITS)[number];
 export const FOCUS_MODES = ["pomodoro", "timebox"] as const;
 export type FocusMode = (typeof FOCUS_MODES)[number];
 
+/**
+ * Whether a person is someone you entered or someone this drafted for you.
+ *
+ * `draft` is the only state that is not yet a claim about the world: it is a name and a
+ * description assembled out of who has been seen in a source, waiting for you to correct it.
+ * `discarded` keeps the row so the handle behind it is never drafted again.
+ */
+export const PERSON_STATUSES = ["draft", "confirmed", "discarded"] as const;
+export type PersonStatus = (typeof PERSON_STATUSES)[number];
+
 /** What a proposal is about, which decides what accepting it commits. One per generator. */
 export const PROPOSAL_KINDS = [
   "meeting_unprepared",

@@ -1,15 +1,19 @@
 import { Users } from "lucide-react";
 import { getDb } from "@/db/client";
 import { listPeople } from "@/domain/people";
-import { serializePerson } from "@/lib/api";
+import { listDrafts } from "@/domain/people/drafts";
+import { serializePerson, serializePersonDraft } from "@/lib/api";
 import { NewPersonForm } from "@/components/new-person-form";
 import { PersonCard } from "@/components/person-card";
+import { PersonDrafts } from "@/components/person-drafts";
 import { EmptyState, PageHeader } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
 export default function PeoplePage() {
-  const people = listPeople(getDb()).map((p) => serializePerson(p));
+  const db = getDb();
+  const people = listPeople(db).map((p) => serializePerson(p));
+  const drafts = listDrafts(db).map(serializePersonDraft);
   const now = new Date().getTime();
   return (
     <div className="w-full px-6 lg:px-8 pt-8 flex flex-col gap-5">
@@ -21,6 +25,7 @@ export default function PeoplePage() {
           </>
         }
       />
+      <PersonDrafts initial={drafts} />
       <NewPersonForm />
       {people.length === 0 ? (
         <EmptyState icon={Users} text="Nobody yet. Mention @slug in a note to link them." />

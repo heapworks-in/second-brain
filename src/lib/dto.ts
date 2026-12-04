@@ -206,6 +206,20 @@ export interface PersonDTO {
   updatedAt: string;
 }
 
+/**
+ * A person this drafted rather than one you entered, with the evidence it drafted them from.
+ *
+ * The evidence travels with the draft because it is the whole basis for keeping or throwing it
+ * away: a handle seen six times in one channel is a different proposition from one that wrote to
+ * you yesterday, and neither is legible from a name. Null when the rows behind a draft have since
+ * gone -- the draft stays, and says so.
+ */
+export interface PersonDraftDTO extends PersonDTO {
+  /** `slack:northwind-tom` -- the handle this was drafted from. */
+  sourceRef: string;
+  evidence: { source: string; handle: string; seen: number; firstSeen: string; lastSeen: string; channels: string[] } | null;
+}
+
 export interface ActivityCategoryDTO { id: number; name: string; color: string; sortOrder: number }
 export interface ActivityRuleDTO { id: number; matchKind: "app" | "domain" | "title_contains"; pattern: string; categoryId: number; sortOrder: number }
 export interface ActivityExclusionDTO { id: number; kind: "app" | "domain"; pattern: string }
@@ -757,6 +771,20 @@ export interface ProposalDTO {
   /** What the card is about, and where to go and look at it. Null when the kind has nothing
    * worth naming. */
   origin: { label: string; href: string | null } | null;
+  /**
+   * Where accepting would put it: the project a capture is filed into, and nothing for the kinds
+   * that do not move anything. The sheet's sentence needs it -- "File the two loose captures"
+   * without saying into what is not an answer you can agree to in one press.
+   */
+  destination: string | null;
+  /**
+   * The things this card covers, named.
+   *
+   * One row for most kinds and one per task for a grouped overdue card. `ref` is the id accepting
+   * can act on, which is what lets the sheet untick a row and still put the rest through -- a
+   * count on its own ("4 tasks are overdue") is not something anybody can agree to.
+   */
+  rows: { ref: number | null; title: string; where: string; waitedDays: number }[];
   /** What the knowledge base already holds about this, when it holds anything.
    *
    * The difference between a queue of things to go and work out and a queue of things that arrive

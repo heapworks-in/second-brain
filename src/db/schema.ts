@@ -20,10 +20,11 @@ import {
   PREDICTION_UNITS,
   PROPOSAL_KINDS,
   PROPOSAL_STATES,
+  PERSON_STATUSES,
 } from "./enums";
 
-export { ITEM_TYPES, ITEM_STATUSES, JOB_TYPES, JOB_STATUSES, CONTAINER_KINDS, CONTAINER_STATUSES, RESOURCE_CATEGORIES, TASK_STATUSES, TASK_PRIORITIES, MEETING_STATUSES, MEETING_DECISIONS, CALENDAR_SOURCES, GOAL_HORIZONS, GOAL_STATUSES, FOCUS_OUTCOMES, PREDICTION_KINDS, PREDICTION_UNITS, PROPOSAL_KINDS, PROPOSAL_STATES } from "./enums";
-export type { ItemType, ItemStatus, JobType, JobStatus, ContainerKind, ContainerStatus, ResourceCategory, TaskStatus, TaskPriority, MeetingStatus, MeetingDecision, CalendarSource, GoalHorizon, GoalStatus, FocusOutcome, PredictionKind, PredictionUnit, ProposalKind, ProposalState } from "./enums";
+export { ITEM_TYPES, ITEM_STATUSES, JOB_TYPES, JOB_STATUSES, CONTAINER_KINDS, CONTAINER_STATUSES, RESOURCE_CATEGORIES, TASK_STATUSES, TASK_PRIORITIES, MEETING_STATUSES, MEETING_DECISIONS, CALENDAR_SOURCES, GOAL_HORIZONS, GOAL_STATUSES, FOCUS_OUTCOMES, PREDICTION_KINDS, PREDICTION_UNITS, PROPOSAL_KINDS, PROPOSAL_STATES, PERSON_STATUSES } from "./enums";
+export type { ItemType, ItemStatus, JobType, JobStatus, ContainerKind, ContainerStatus, ResourceCategory, TaskStatus, TaskPriority, MeetingStatus, MeetingDecision, CalendarSource, GoalHorizon, GoalStatus, FocusOutcome, PredictionKind, PredictionUnit, ProposalKind, ProposalState, PersonStatus } from "./enums";
 
 export const containers = sqliteTable(
   "containers",
@@ -103,6 +104,19 @@ export const people = sqliteTable("people", {
   organization: text("organization").notNull().default(""),
   team: text("team").notNull().default(""),
   title: text("title").notNull().default(""),
+  /**
+   * Where a drafted person came from -- `slack:northwind-tom` -- and empty for someone you added
+   * yourself. It is what stops a discarded draft being offered again on the next sweep, so it is
+   * kept on the row that was discarded rather than in a list of refusals somewhere else.
+   */
+  sourceRef: text("source_ref").notNull().default(""),
+  /**
+   * A draft is a person this noticed rather than one you entered: it stays out of the roster, out
+   * of the counts and out of the pickers until you confirm it, and `discarded` is a tombstone
+   * rather than a delete so the same handle is not drafted a second time. Defaults to `confirmed`
+   * because every row that existed before drafting did was one you typed.
+   */
+  status: text("status", { enum: PERSON_STATUSES }).notNull().default("confirmed"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
@@ -784,7 +798,7 @@ export const conversations = sqliteTable(
     source: text("source").notNull(),
     /** The channel, DM or group id as the source names it -- `C0A1B2C3D`, `D04F5G6H7`. */
     externalId: text("external_id").notNull(),
-    /** "#your-next-job", or a DM's name. Null until a pass has seen the view it names. */
+    /** "#platform", or a DM's name. Null until a pass has seen the view it names. */
     name: text("name"),
     /** channel | dm | group, inferred from the id's first letter. Free text, as `kind` is
      * everywhere else here: the next adaptor will have its own words for the same idea. */

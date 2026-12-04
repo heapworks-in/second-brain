@@ -3,10 +3,15 @@ import { enqueueJob } from "@/jobs/queue";
 import { collectDrafts, type Probe } from "./generators";
 import { reconcileProposals, type ReconcileResult } from "./reconcile";
 import { sweepObservationText } from "@/domain/observations";
+import { draftPeople } from "@/domain/people/drafts";
 
 export type SweepResult = ReconcileResult & {
   /** Observations whose raw text the TTL dropped on this pass. */
   forgotten: number;
+  /** People drafted from handles this had not seen before. Not proposals: a roster entry is
+   *  reference data you correct rather than a decision you press once, so it waits on `/people`
+   *  instead of taking a place on the desk. */
+  drafted: number;
   /** What every source looked for and found, in the order they ran. */
   probes: Probe[];
   /** The whole sweep, measured rather than guessed at. Single-digit milliseconds on a library
@@ -36,6 +41,12 @@ export function sweepDesk(db: DB, now = new Date(), log: (m: string) => void = (
   const result = reconcileProposals(db, drafts, now);
   const forgotten = sweepObservationText(db, now);
   if (forgotten) log(`[desk] dropped the text of ${forgotten} observation(s) past the 14-day TTL`);
+  // Drafting rides along for the same reason the TTL does: it has to happen on a schedule nobody
+  // has to remember, and it is one grouped query plus an insert per new handle. It must also run
+  // before the text TTL has taken everything, which it does -- the evidence a draft carries is
+  // counts, dates and channels, none of which the TTL touches.
+  const drafted = draftPeople(db, now).length;
+  if (drafted) log(`[desk] drafted ${drafted} ${drafted === 1 ? "person" : "people"} from handles seen in a source`);
   if (result.opened || result.expired || result.returned) {
     log(`[desk] ${result.opened} new, ${result.expired} expired, ${result.returned} back from a snooze`);
   }
@@ -51,5 +62,5 @@ export function sweepDesk(db: DB, now = new Date(), log: (m: string) => void = (
       log(`[desk] could not queue the context lookup: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  return { ...result, forgotten, probes, briefing, ms: Date.now() - started };
+  return { ...result, forgotten, drafted, probes, briefing, ms: Date.now() - started };
 }

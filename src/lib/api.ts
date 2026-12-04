@@ -8,6 +8,7 @@ import { getItemTags, parseMeta } from "@/domain/items";
 import { CaptureError, DuplicateError } from "@/domain/items/capture";
 import { getContainer, countContainerItems, ContainerError } from "@/domain/containers";
 import { getItemPeople, peopleByIds, PersonError } from "@/domain/people";
+import type { ActorEvidence } from "@/domain/people/drafts";
 import { ActivityError } from "@/domain/activity/rules";
 import { MeetingError } from "@/domain/meetings/errors";
 import { effectiveDecisionAsOf, seriesDecisionDetailsFor } from "@/domain/meetings/decision";
@@ -23,7 +24,7 @@ import { DeskError } from "@/domain/desk/decide";
 import { addDays, localDay } from "@/domain/activity";
 import { isInterview, parseAttendeeNames } from "@/domain/activity/calendar";
 import type { Distillation } from "@/domain/distill";
-import type { ActivityMeetingDTO, BlockDTO, ItemDTO, ContainerDTO, PersonDTO, PersonRefDTO, TaskDTO, PlanTaskDTO, PinnedLinkDTO, GoalDTO, GoalDetailDTO, GoalRefDTO, FocusRunDTO, PredictionDTO } from "./dto";
+import type { ActivityMeetingDTO, BlockDTO, ItemDTO, ContainerDTO, PersonDTO, PersonDraftDTO, PersonRefDTO, TaskDTO, PlanTaskDTO, PinnedLinkDTO, GoalDTO, GoalDetailDTO, GoalRefDTO, FocusRunDTO, PredictionDTO } from "./dto";
 
 export function serializeItem(db: DB, item: Item): ItemDTO {
   const container = item.containerId ? getContainer(db, item.containerId) : undefined;
@@ -419,6 +420,24 @@ export function serializePrediction(p: Prediction): PredictionDTO {
     notes: p.notes,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
+  };
+}
+
+/** A draft and its evidence, for the review list on `/people`. */
+export function serializePersonDraft(p: Person & { evidence: ActorEvidence | null }): PersonDraftDTO {
+  return {
+    ...serializePerson(p, 0),
+    sourceRef: p.sourceRef,
+    evidence: p.evidence
+      ? {
+          source: p.evidence.source,
+          handle: p.evidence.handle,
+          seen: p.evidence.seen,
+          firstSeen: p.evidence.firstSeen,
+          lastSeen: p.evidence.lastSeen,
+          channels: p.evidence.channels,
+        }
+      : null,
   };
 }
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { deletePerson, getPerson, getPersonTimeline, updatePerson } from "@/domain/people";
+import { confirmPerson, discardPerson, getPerson, getPersonTimeline, updatePerson } from "@/domain/people";
 import { errorResponse, parseId, serializeItem, serializePerson } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +13,9 @@ const PatchBody = z.object({
   organization: z.string().optional(),
   team: z.string().optional(),
   title: z.string().optional(),
+  /** Keep a drafted person. Sent with the corrected fields, so one press saves what you typed
+   *  and takes the draft off the list in the same request rather than in two. */
+  confirm: z.boolean().optional(),
 });
 
 export async function GET(req: Request, ctx: Ctx): Promise<Response> {
@@ -38,7 +41,9 @@ export async function PATCH(req: Request, ctx: Ctx): Promise<Response> {
     const parsed = PatchBody.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: parsed.error.message }, { status: 400 });
     const db = getDb();
-    const p = updatePerson(db, id, parsed.data);
+    const { confirm, ...fields } = parsed.data;
+    const updated = updatePerson(db, id, fields);
+    const p = confirm ? confirmPerson(db, id) : updated;
     return NextResponse.json(serializePerson(p, getPersonTimeline(db, id).length));
   } catch (err) {
     return errorResponse(err);
@@ -48,7 +53,9 @@ export async function PATCH(req: Request, ctx: Ctx): Promise<Response> {
 export async function DELETE(_req: Request, ctx: Ctx): Promise<Response> {
   try {
     const id = parseId((await ctx.params).id);
-    deletePerson(getDb(), id);
+    // Discard rather than delete: a drafted person keeps their row as a tombstone so the handle
+    // behind them is never drafted again. Someone you entered yourself is deleted outright.
+    discardPerson(getDb(), id);
     return new Response(null, { status: 204 });
   } catch (err) {
     return errorResponse(err);
