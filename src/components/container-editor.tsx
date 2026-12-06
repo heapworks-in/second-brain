@@ -309,7 +309,7 @@ export function ContainerEditor({
 
   return (
     <div className="w-full px-6 lg:px-8 pt-8 flex flex-col gap-4">
-      <Crumb title={c.name} parent={{ label: `${KIND_LABEL[c.kind]}s`, href: `/${c.kind}s` }} />
+      <Crumb title={c.name} parent={{ label: `${KIND_LABEL[c.kind]}s`, href: `/projects#${c.kind}s` }} />
       {/* The rail reads the live task progress, which TaskList owns, not the copy the
         * container DTO was serialized with. */}
       <ContainerRail container={{ ...c, progress }} taskCount={progress.total} itemCount={items.length} />

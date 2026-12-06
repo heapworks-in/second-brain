@@ -68,11 +68,11 @@ const ICONS: Record<IconName, Glyph> = {
   help: Question,
 };
 
-const BRAIN_ITEMS = NAV_ITEMS.filter((n) => n.section === "brain");
-const TOOLS_ITEMS = NAV_ITEMS.filter((n) => n.section === "tools");
-/** The two the narrow pill keeps; everything else moves into the sheet. */
+const PILL_ITEMS = NAV_ITEMS.filter((n) => n.section === "pill");
+const MORE_ITEMS = NAV_ITEMS.filter((n) => n.section === "more");
+/** The two the narrow pill keeps; on a phone even five is a scroll. */
 const NARROW_ITEMS = NAV_ITEMS.filter((n) => n.href === "/planner" || n.href === "/inbox");
-const SHEET_ITEMS = NAV_ITEMS.filter((n) => !NARROW_ITEMS.includes(n));
+const NARROW_SHEET = NAV_ITEMS.filter((n) => !NARROW_ITEMS.includes(n));
 
 function subscribeNarrow(listener: () => void): () => void {
   if (typeof window.matchMedia !== "function") return () => {};
@@ -329,18 +329,29 @@ export function Dock() {
     onClick: openPalette,
   };
 
+  const inPill = narrow ? NARROW_ITEMS : PILL_ITEMS;
+  const inSheet = narrow ? NARROW_SHEET : MORE_ITEMS;
   // The row is built as one ordered list so that its indices, the document order, and the
   // scales the magnify hook reads back out of the DOM all line up.
-  const slots: (DockItemProps & { key: string })[] = narrow
-    ? [
-        ...NARROW_ITEMS.map(navSlot),
-        searchSlot,
-        captureSlot,
-        { key: "more", label: "More", icon: DotsThree, expanded: sheetOpen, onClick: sheetOpen ? closeSheet : () => setSheetOpen(true), ref: moreRef },
-      ]
-    : [...BRAIN_ITEMS.map(navSlot), ...TOOLS_ITEMS.map(navSlot), searchSlot, captureSlot];
-  // Hairlines after the brain group and after the tools group; the narrow pill has neither.
-  const dividers = narrow ? [] : [BRAIN_ITEMS.length - 1, BRAIN_ITEMS.length + TOOLS_ITEMS.length - 1];
+  const slots: (DockItemProps & { key: string })[] = [
+    ...inPill.map(navSlot),
+    searchSlot,
+    captureSlot,
+    {
+      key: "more",
+      label: "More",
+      icon: DotsThree,
+      expanded: sheetOpen,
+      // Activity sits in the sheet now, and its dot is the one thing in there worth noticing
+      // without opening it: a helper that stopped recording says so from the closed pill.
+      dot: helperDown && inSheet.some((n) => n.badge === "activity"),
+      title: helperDown ? status : undefined,
+      onClick: sheetOpen ? closeSheet : () => setSheetOpen(true),
+      ref: moreRef,
+    },
+  ];
+  // One hairline, between the places and the two buttons that act on them.
+  const dividers = [inPill.length - 1];
   // The pill and the bar are one shared element, so opening morphs one into the other. The
   // morph is a layout animation rather than a CSS transition, so reduced motion has to drop
   // the shared id by hand: without it the two just swap.
@@ -363,8 +374,15 @@ export function Dock() {
             <RecordingChip />
           </div>
         )}
-        {sheetOpen && !open && narrow && (
-          <DockSheet items={SHEET_ITEMS} icons={ICONS} pathname={pathname} onClose={closeSheet} onNavigate={hideSheet} />
+        {sheetOpen && !open && (
+          <DockSheet
+            items={inSheet}
+            icons={ICONS}
+            pathname={pathname}
+            dot={(item) => item.badge === "activity" && helperDown}
+            onClose={closeSheet}
+            onNavigate={hideSheet}
+          />
         )}
         {open ? (
           <motion.div {...morph} className="relative w-[calc(100vw-2rem)] max-w-[720px]">

@@ -10,7 +10,9 @@ const route = vi.hoisted(() => ({ path: "/inbox" }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.path, useRouter: () => ({ push }) }));
 
 const FIELD = "Ask, capture, or add a task";
-const ROWS = ["Home", "Desk, 2 waiting", "Debrief", "Planner", "Goals", "Review", "Log", "Inbox, 3 waiting", "Projects", "Areas", "Resources", "People", "Trackers", "Activity", "Library", "Archive", "Settings", "Help", "Search", "Capture"];
+const ROWS = ["Home", "Desk, 2 waiting", "Debrief", "Planner", "Inbox, 3 waiting", "Search", "Capture", "More"];
+/** Everything the pill no longer carries, in sheet order. */
+const SHEET = ["Goals", "Review", "Log", "Projects", "People", "Trackers", "Activity", "Library", "Archive", "Settings", "Help"];
 
 /** The polls the dock inherited from the sidebar, plus capture and the link it watches. */
 function stubFetch(itemStatus = "pending") {
@@ -103,10 +105,10 @@ describe("Dock", () => {
   });
 
   it("marks the view a nested route belongs to", () => {
-    route.path = "/people/ana";
+    route.path = "/planner/week";
     mount();
-    expect(screen.getByRole("link", { name: "People" }).getAttribute("aria-current")).toBe("page");
-    expect(screen.getByRole("link", { name: "Planner" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("link", { name: "Planner" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBeNull();
   });
 
   it("counts the inbox into the row's label", async () => {
@@ -192,40 +194,59 @@ describe("Dock", () => {
     outside.remove();
   });
 
-  it("keeps five items on a narrow screen and puts the rest in the sheet", async () => {
-    stubMatchMedia(true);
+  /* The sheet used to be a narrow-screen fallback, which left eighteen links on the pill at
+     every other width. It is the second half of the dock now: the pill holds the five places a
+     day happens and this holds the rest, at any width. */
+  it("puts the views the pill does not carry in the sheet", async () => {
     mount();
-    await waitFor(() => expect(labels()).toEqual(["Planner", "Inbox, 3 waiting", "Search", "Capture", "More"]));
+    await waitFor(() => expect(labels()).toEqual(ROWS));
     const more = screen.getByRole("button", { name: "More" });
     expect(more.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
     const sheet = screen.getByRole("list", { name: "More views" });
-    expect(Array.from(sheet.querySelectorAll("a")).map((a) => a.textContent)).toEqual([
-      expect.stringContaining("Home"),
-      expect.stringContaining("Desk"),
-      expect.stringContaining("Debrief"),
-      expect.stringContaining("Goals"),
-      expect.stringContaining("Review"),
-      expect.stringContaining("Log"),
-      expect.stringContaining("Projects"),
-      expect.stringContaining("Areas"),
-      expect.stringContaining("Resources"),
-      expect.stringContaining("People"),
-      expect.stringContaining("Trackers"),
-      expect.stringContaining("Activity"),
-      expect.stringContaining("Library"),
-      expect.stringContaining("Archive"),
-      expect.stringContaining("Settings"),
-      expect.stringContaining("Help"),
-    ]);
+    expect(Array.from(sheet.querySelectorAll("a")).map((a) => a.textContent)).toEqual(SHEET.map((label) => expect.stringContaining(label)));
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("list", { name: "More views" })).toBeNull());
     expect(document.activeElement).toBe(more);
   });
 
-  it("leaves focus to the page when a sheet row navigates", async () => {
+  it("keeps two items on a narrow screen and sheets everything else", async () => {
     stubMatchMedia(true);
+    mount();
+    await waitFor(() => expect(labels()).toEqual(["Planner", "Inbox, 3 waiting", "Search", "Capture", "More"]));
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("list", { name: "More views" });
+    // Home and the Desk are on the wide pill, so on a phone they belong in here instead.
+    expect(Array.from(sheet.querySelectorAll("a")).map((a) => a.textContent)).toEqual(
+      ["Home", "Desk", "Debrief", ...SHEET].map((label) => expect.stringContaining(label)),
+    );
+  });
+
+  /* Activity's dot was the one thing the pill showed that is not a destination. It moved into
+     the sheet with the rest, so the closed pill has to carry the same warning or a helper that
+     stopped recording becomes invisible until you go looking. */
+  it("warns from the More button when the activity helper has gone quiet", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith("/api/inbox")) return Response.json({ count: 0 });
+        if (url === "/api/desk") return Response.json({ proposals: [], open: 0, decidedToday: 0 });
+        if (url.startsWith("/api/activity/status")) return Response.json({ helper: { lastSeen: null }, paused: false });
+        if (url === "/api/focus") return Response.json({ run: null, settings: { defaultMinutes: 25, shortBreak: 5, longBreak: 15, longBreakEvery: 4 }, completedToday: 0 });
+        return new Response("{}", { status: 404 });
+      }),
+    );
+    mount();
+    const more = await screen.findByRole("button", { name: "More" });
+    await waitFor(() => expect(more.getAttribute("title")).toBe("Not recording"));
+    fireEvent.click(more);
+    const row = screen.getByRole("link", { name: /Activity/ });
+    expect(row.querySelector(".bg-danger")).toBeTruthy();
+  });
+
+  it("leaves focus to the page when a sheet row navigates", async () => {
     mount();
     const more = await screen.findByRole("button", { name: "More" });
     fireEvent.click(more);

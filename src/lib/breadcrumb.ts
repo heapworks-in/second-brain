@@ -1,6 +1,6 @@
 export interface Crumb { label: string; href?: string }
 
-const TOP: Record<string, string> = { "/planner": "Planner", "/goals": "Goals", "/log": "Log", "/inbox": "Inbox", "/projects": "Projects", "/areas": "Areas", "/resources": "Resources", "/people": "People", "/activity": "Activity", "/library": "Library", "/archive": "Archive", "/search": "Search", "/capture": "Capture", "/help": "Help" };
+const TOP: Record<string, string> = { "/planner": "Planner", "/goals": "Goals", "/log": "Log", "/inbox": "Inbox", "/projects": "Projects", "/people": "People", "/activity": "Activity", "/library": "Library", "/archive": "Archive", "/search": "Search", "/capture": "Capture", "/help": "Help" };
 
 /**
  * The route's own trail. A crumb with an `href` is a parent the bar links to; one without
@@ -15,8 +15,8 @@ export function crumbsFor(pathname: string): Crumb[] {
   // Reached from the Meetings view's own link, not the dock or a URL a person would type by
   // hand — the trail still names its way back rather than falling through to "Home".
   if (pathname === "/meetings/audit") return [{ label: "Meetings", href: "/planner/meetings" }, { label: "Audit" }];
-  // A container page supplies both halves itself — `<Crumb parent title>` names the kind it
-  // belongs to ("Projects", "Areas", "Resources"), so a trail here would repeat the parent.
+  // A container page supplies both halves itself — `<Crumb parent title>` names the section of
+  // Projects it belongs to ("Projects", "Areas", "Resources"), so a trail here would repeat it.
   if (pathname.startsWith("/c/")) return [];
   // Home names itself through `<Crumb title="Home">`, the way a container page does, so the
   // route trail here would only repeat it.

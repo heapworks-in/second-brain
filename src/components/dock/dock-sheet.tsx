@@ -7,17 +7,20 @@ import type { Icon as Glyph } from "@phosphor-icons/react";
 import { isNavActive, type IconName, type NavItem } from "../nav";
 import { Kbd } from "../ui";
 
-/** The views the narrow pill has no room for, listed above it. */
+/** The views the pill does not carry, listed above it. */
 export function DockSheet({
   items,
   icons,
   pathname,
+  dot,
   onClose,
   onNavigate,
 }: {
   items: NavItem[];
   icons: Record<IconName, Glyph>;
   pathname: string;
+  /** Whether a row needs noticing -- the same dot the pill would have shown for it. */
+  dot?(item: NavItem): boolean;
   /** Escape or a dismiss: the sheet closes and hands focus back to the More button. */
   onClose(): void;
   /** A row was taken: the sheet closes and leaves focus to the page being navigated to. */
@@ -40,8 +43,10 @@ export function DockSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Anchored to the pill's right edge, which is where the More button sits at either width:
+  // centred, a list hanging off a wide pill reads as belonging to no button in particular.
   return (
-    <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3">
+    <div className="absolute bottom-full right-0 mb-3">
       <motion.ul
         role="list"
         aria-label="More views"
@@ -66,6 +71,7 @@ export function DockSheet({
               >
                 <Icon size={20} weight="duotone" aria-hidden />
                 <span className="flex-1 truncate">{item.label}</span>
+                {dot?.(item) && <span className="size-1.5 rounded-full bg-danger" aria-hidden />}
                 <Kbd>{item.shortcut}</Kbd>
               </Link>
             </li>
