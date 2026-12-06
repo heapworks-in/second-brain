@@ -60,7 +60,7 @@ function stub(after: DeskDTO = empty, over: Record<string, unknown> = {}) {
 describe("the desk as a sheet", () => {
   it("opens with the answer, as a sentence, and names every row it covers", () => {
     render(<DeskPage initial={desk()} />);
-    expect(screen.getByText("Plan the two overdue tasks for today.")).toBeTruthy();
+    expect(screen.getByText("Plan the two overdue tasks in Atlas rollout for today.")).toBeTruthy();
     expect(screen.getByText("Audit one week of meetings")).toBeTruthy();
     expect(screen.getByText("Decline half of those meetings")).toBeTruthy();
     // A count on its own is not something anybody can agree to, so the card's own title -- which
@@ -68,9 +68,9 @@ describe("the desk as a sheet", () => {
     expect(screen.queryByText("2 tasks in Atlas rollout are overdue")).toBeNull();
   });
 
-  it("folds two cards that take the same answer into one sentence and one press", () => {
-    render(<DeskPage initial={desk({ proposals: [card(), card({ id: 20, rank: 0.7, rows: [row(9, "Create the three logs", "Q1 research")] })], open: 2 })} />);
-    expect(screen.getByText("Plan the three overdue tasks for today.")).toBeTruthy();
+  it("folds two cards in the same project into one sentence and one press", () => {
+    render(<DeskPage initial={desk({ proposals: [card(), card({ id: 20, rank: 0.7, rows: [row(9, "Create the three logs", "Atlas rollout")] })], open: 2 })} />);
+    expect(screen.getByText("Plan the three overdue tasks in Atlas rollout for today.")).toBeTruthy();
     // Two cards, one answer, one decision to agree to -- which is the whole point of folding.
     expect(screen.getByRole("button", { name: "Apply one decision" })).toBeTruthy();
   });
@@ -78,7 +78,7 @@ describe("the desk as a sheet", () => {
   it("recounts the sentence and the press as rows are unticked", async () => {
     render(<DeskPage initial={desk()} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Decline half of those meetings" }));
-    await waitFor(() => expect(screen.getByText("Plan the one overdue task for today.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Plan the one overdue task in Atlas rollout for today.")).toBeTruthy());
     expect(screen.getByText("1 of 2 rows")).toBeTruthy();
   });
 
@@ -91,9 +91,52 @@ describe("the desk as a sheet", () => {
     expect(calls.find((c) => c.url === "/api/desk/apply")!.body).toEqual({ accept: [{ id: 19, only: [3] }] });
   });
 
+  /* The complaint that found this: with five answers on the sheet, agreeing with one of them
+     meant unticking every row of the other four first. */
+  describe("one answer on its own", () => {
+    const two = desk({
+      proposals: [
+        card(),
+        card({ id: 20, kind: "capture_unfiled", rank: 0.1, destination: "Atlas rollout", detail: "Captured 11 days ago.", rows: [row(null, "Interview loop.md", "", 11)] }),
+      ],
+      open: 2,
+    });
+
+    it("carries its own button, saying what accepting it does", () => {
+      render(<DeskPage initial={two} />);
+      expect(screen.getByRole("button", { name: "Plan all 2 for today" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "File it" })).toBeTruthy();
+    });
+
+    it("sends that answer alone and leaves the rest of the sheet standing", async () => {
+      const calls = stub(desk({ proposals: [card()], open: 1 }));
+      render(<DeskPage initial={two} />);
+      fireEvent.click(screen.getByRole("button", { name: "File it" }));
+      await waitFor(() => expect(calls.some((c) => c.url === "/api/desk/apply")).toBe(true));
+      expect(calls.find((c) => c.url === "/api/desk/apply")!.body).toEqual({ accept: [{ id: 20 }] });
+      // The overdue answer was never in that press and is still there to be answered.
+      expect(screen.getByText("Plan the two overdue tasks in Atlas rollout for today.")).toBeTruthy();
+    });
+
+    it("keeps the rows you had unticked elsewhere, rather than reticking them behind you", async () => {
+      stub(two);
+      render(<DeskPage initial={two} />);
+      fireEvent.click(screen.getByRole("checkbox", { name: "Decline half of those meetings" }));
+      fireEvent.click(screen.getByRole("button", { name: "File it" }));
+      // Cleared, this would read "3 of 3": the unticked row would have come back on its own.
+      await waitFor(() => expect(screen.getByText("2 of 3 rows")).toBeTruthy());
+    });
+
+    it("has nothing to send once its own rows are all unticked", async () => {
+      render(<DeskPage initial={two} />);
+      fireEvent.click(screen.getByRole("checkbox", { name: "File the one loose capture into Atlas rollout." }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "File it" }).hasAttribute("disabled")).toBe(true));
+    });
+  });
+
   it("takes a whole answer out of the press without answering it", async () => {
     render(<DeskPage initial={desk()} />);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Plan the two overdue tasks for today." }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Plan the two overdue tasks in Atlas rollout for today." }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Nothing ticked" })).toBeTruthy());
     // Unticked is deferred, not refused: the rows are still on the sheet.
     expect(screen.getByText("Audit one week of meetings")).toBeTruthy();
@@ -153,7 +196,7 @@ describe("the desk as a sheet", () => {
       const calls = stub();
       render(<DeskPage initial={desk()} />);
       fireEvent.keyDown(window, { key: " " });
-      await waitFor(() => expect(screen.getByText("Plan the one overdue task for today.")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("Plan the one overdue task in Atlas rollout for today.")).toBeTruthy());
       fireEvent.keyDown(window, { key: "Enter" });
       await waitFor(() => expect(calls.some((c) => c.url === "/api/desk/apply")).toBe(true));
       expect(calls.find((c) => c.url === "/api/desk/apply")!.body).toEqual({ accept: [{ id: 19, only: [4] }] });
@@ -164,7 +207,7 @@ describe("the desk as a sheet", () => {
       render(<DeskPage initial={desk()} />);
       fireEvent.keyDown(window, { key: "j" });
       fireEvent.keyDown(window, { key: " " });
-      await waitFor(() => expect(screen.getByText("Plan the one overdue task for today.")).toBeTruthy());
+      await waitFor(() => expect(screen.getByText("Plan the one overdue task in Atlas rollout for today.")).toBeTruthy());
       expect(screen.getByText("Decline half of those meetings").className).toContain("line-through");
     });
 
@@ -173,7 +216,7 @@ describe("the desk as a sheet", () => {
       const input = document.createElement("input");
       document.body.appendChild(input);
       fireEvent.keyDown(input, { key: " " });
-      expect(screen.getByText("Plan the two overdue tasks for today.")).toBeTruthy();
+      expect(screen.getByText("Plan the two overdue tasks in Atlas rollout for today.")).toBeTruthy();
     });
   });
 

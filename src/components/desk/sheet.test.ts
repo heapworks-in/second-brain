@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { ProposalDTO } from "@/lib/dto";
-import { becauseFor, sentenceFor, toAnswers } from "./sheet";
+import { sentenceFor, toAnswers } from "./sheet";
 
 function card(over: Partial<ProposalDTO> = {}): ProposalDTO {
   return {
@@ -24,23 +24,47 @@ function card(over: Partial<ProposalDTO> = {}): ProposalDTO {
 const row = (ref: number, title: string, where: string, waitedDays = 33) => ({ ref, title, where, waitedDays });
 
 describe("folding cards into answers", () => {
-  it("folds every overdue card into one answer, because they take the same answer", () => {
+  it("folds overdue cards from the same project, because that is one answer", () => {
+    const answers = toAnswers([
+      card({ id: 19, rows: [row(3, "Audit one week of meetings", "Atlas rollout")] }),
+      card({ id: 20, rank: 0.7, rows: [row(9, "Create the three logs", "Atlas rollout")] }),
+    ]);
+
+    expect(answers).toHaveLength(1);
+    expect(answers[0]!.proposalIds).toEqual([19, 20]);
+    expect(sentenceFor(answers[0]!, 2)).toBe("Plan the two overdue tasks in Atlas rollout for today.");
+    // Every row the count was made of, so the sentence is something you can agree to.
+    expect(answers[0]!.rows.map((r) => r.ref)).toEqual([3, 9]);
+  });
+
+  /* The complaint that found this: ten tasks across a lab build and a career plan, under one
+     sentence and one tick, with no way to agree to one project's worth and not the other's. */
+  it("never folds two projects together, because planning both for today is two decisions", () => {
     const answers = toAnswers([
       card({ id: 19, rows: [row(3, "Audit one week of meetings", "Atlas rollout"), row(4, "Decline half of those", "Atlas rollout")] }),
       card({ id: 20, rank: 0.7, rows: [row(9, "Create the three logs", "Q1 research")] }),
     ]);
 
-    expect(answers).toHaveLength(1);
-    expect(answers[0]!.proposalIds).toEqual([19, 20]);
-    expect(sentenceFor(answers[0]!, 3)).toBe("Plan the three overdue tasks for today.");
-    // Every row the count was made of, so the sentence is something you can agree to.
-    expect(answers[0]!.rows.map((r) => r.ref)).toEqual([3, 4, 9]);
+    expect(answers.map((a) => a.proposalIds)).toEqual([[19], [20]]);
+    expect(sentenceFor(answers[0]!, 2)).toBe("Plan the two overdue tasks in Atlas rollout for today.");
+    expect(sentenceFor(answers[1]!, 1)).toBe("Plan the one overdue task in Q1 research for today.");
+  });
+
+  /* A task with no container has no cause to name, which is why the generator never groups one
+     -- and why two of them must not arrive back together here. */
+  it("never folds overdue tasks that belong to no project", () => {
+    const answers = toAnswers([
+      card({ id: 19, rows: [row(3, "Something loose", "")] }),
+      card({ id: 20, rank: 0.7, rows: [row(9, "Something else loose", "")] }),
+    ]);
+    expect(answers.map((a) => a.proposalIds)).toEqual([[19], [20]]);
+    expect(sentenceFor(answers[0]!, 1)).toBe("Plan the one overdue task for today.");
   });
 
   it("counts down with the rows, so the sentence never overstates the press", () => {
-    const [answer] = toAnswers([card({ rows: [row(3, "a", "P"), row(4, "b", "P")] })]);
-    expect(sentenceFor(answer!, 2)).toBe("Plan the two overdue tasks for today.");
-    expect(sentenceFor(answer!, 1)).toBe("Plan the one overdue task for today.");
+    const [answer] = toAnswers([card({ rows: [row(3, "a", "Atlas rollout"), row(4, "b", "Atlas rollout")] })]);
+    expect(sentenceFor(answer!, 2)).toBe("Plan the two overdue tasks in Atlas rollout for today.");
+    expect(sentenceFor(answer!, 1)).toBe("Plan the one overdue task in Atlas rollout for today.");
   });
 
   it("folds captures per destination, because two projects are two decisions", () => {
@@ -61,7 +85,9 @@ describe("folding cards into answers", () => {
       card({ id: 2, kind: "task_stalled", rank: 0.1, rows: [row(2, "Something else stalled", "")] }),
     ]);
     expect(answers.map((a) => a.proposalIds)).toEqual([[1], [2]]);
-    expect(sentenceFor(answers[0]!, 1)).toBe("Take it off the plan.");
+    // A kind that counts nothing names the one thing it is about and leaves the verb to its
+    // button -- "Take it off the plan." as a heading said nothing about which plan or what.
+    expect(sentenceFor(answers[0]!, 1)).toBe("Map the upstream services");
   });
 
   it("marks the prediction as the one answer nothing here can draft", () => {
@@ -73,7 +99,7 @@ describe("folding cards into answers", () => {
   it("drops the origin and the brief when it folds, rather than picking one of two", () => {
     const [answer] = toAnswers([
       card({ id: 19, brief: { itemId: 5, title: "Migration plan", excerpt: "froze schema changes" }, rows: [row(3, "a", "P")] }),
-      card({ id: 20, rows: [row(9, "b", "Q")] }),
+      card({ id: 20, rows: [row(9, "b", "P")] }),
     ]);
     expect(answer!.origin).toBeNull();
     expect(answer!.brief).toBeNull();
@@ -92,38 +118,4 @@ describe("folding cards into answers", () => {
     expect(answers.map((a) => a.kind)).toEqual(["task_overdue", "capture_unfiled"]);
   });
 
-  describe("the evidence line", () => {
-    it("says where a folded answer's rows sit, then the shared evidence once", () => {
-      const [answer] = toAnswers([
-        card({ id: 19, rows: [row(3, "a", "Atlas rollout"), row(4, "b", "Atlas rollout")] }),
-        card({ id: 20, rows: [row(9, "c", "Q1 research")] }),
-      ]);
-      expect(becauseFor(answer!, answer!.rows)).toBe(
-        "Two in Atlas rollout and one in Q1 research. Oldest due 2026-11-01, 33 days ago. Nothing set aside for any of them today.",
-      );
-    });
-
-    it("follows what is still ticked rather than what was drafted", () => {
-      const [answer] = toAnswers([
-        card({ id: 19, rows: [row(3, "a", "Atlas rollout"), row(4, "b", "Atlas rollout")] }),
-        card({ id: 20, rows: [row(9, "c", "Q1 research"), row(10, "d", "Q1 research")] }),
-      ]);
-      const live = answer!.rows.filter((r) => r.ref !== 4);
-      expect(becauseFor(answer!, live)).toContain("Two in Q1 research and one in Atlas rollout.");
-    });
-
-    it("drops the places clause once everything left is in one place, which says nothing", () => {
-      const [answer] = toAnswers([
-        card({ id: 19, rows: [row(3, "a", "Atlas rollout")] }),
-        card({ id: 20, rows: [row(9, "c", "Q1 research")] }),
-      ]);
-      const live = answer!.rows.filter((r) => r.where === "Q1 research");
-      expect(becauseFor(answer!, live)).toBe(card().detail);
-    });
-
-    it("borrows the generator's own line when there is nothing to compose", () => {
-      const [answer] = toAnswers([card({ rows: [row(3, "a", "P")] })]);
-      expect(becauseFor(answer!, answer!.rows)).toBe(card().detail);
-    });
-  });
 });

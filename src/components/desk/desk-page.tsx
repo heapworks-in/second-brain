@@ -7,7 +7,8 @@ import type { SweepResult } from "@/domain/desk/sweep";
 import Link from "next/link";
 import { Button } from "../ui";
 import { external, openOutside } from "@/lib/open-outside";
-import { becauseFor, sentenceFor, toAnswers, word, type SheetRow } from "./sheet";
+import { listsRows, sentenceFor, toAnswers, word, type Answer, type SheetRow } from "./sheet";
+import { PRIMARY_LABELS } from "./answers";
 import { SweepReadout } from "./sweep-readout";
 import { InsightsBand } from "@/components/insights/insights-band";
 import type { Insight } from "@/domain/insights";
@@ -54,8 +55,9 @@ export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insight
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const answers = useMemo(() => toAnswers(desk.proposals), [desk.proposals]);
-  /** The rows in the order they are drawn, so j and k walk the sheet. */
-  const walk = useMemo(() => answers.flatMap((a) => a.rows), [answers]);
+  /** The rows in the order they are drawn, so j and k walk the sheet. An answer that draws no
+   * list is walked by its own line, which is the one row it has. */
+  const walk = useMemo(() => answers.flatMap((a) => (listsRows(a) ? a.rows : a.rows.slice(0, 1))), [answers]);
   const live = useCallback((row: SheetRow) => dropped[row.key] === undefined, [dropped]);
 
   const settle = useCallback((next: DeskDTO) => {
@@ -97,30 +99,46 @@ export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insight
   /** What the press will send: a card, and the rows of it still in. */
   const answerable = useMemo(() => answers.filter((a) => !a.asks), [answers]);
 
-  const press = useMemo(() => {
-    const perCard = new Map<number, { id: number; only?: number[] }>();
-    let rows = 0;
-    for (const answer of answerable) {
-      for (const row of answer.rows) {
-        if (!live(row)) continue;
-        rows += 1;
-        const entry = perCard.get(row.proposalId) ?? { id: row.proposalId };
-        if (row.ref !== null) entry.only = [...(entry.only ?? []), row.ref];
-        perCard.set(row.proposalId, entry);
+  /** What pressing these answers would send: a card each, and the rows of it still ticked. */
+  const pressFor = useCallback(
+    (list: Answer[]) => {
+      const perCard = new Map<number, { id: number; only?: number[] }>();
+      let rows = 0;
+      for (const answer of list) {
+        for (const row of answer.rows) {
+          if (!live(row)) continue;
+          rows += 1;
+          const entry = perCard.get(row.proposalId) ?? { id: row.proposalId };
+          if (row.ref !== null) entry.only = [...(entry.only ?? []), row.ref];
+          perCard.set(row.proposalId, entry);
+        }
       }
-    }
-    return { cards: [...perCard.values()], rows, decisions: answerable.filter((a) => a.rows.some(live)).length };
-  }, [answerable, live]);
+      return { cards: [...perCard.values()], rows, decisions: list.filter((a) => a.rows.some(live)).length };
+    },
+    [live],
+  );
 
-  const apply = useCallback(async () => {
-    if (press.cards.length === 0 || busy) return;
+  const press = useMemo(() => pressFor(answerable), [pressFor, answerable]);
+
+  /**
+   * Put one answer through, or the whole sheet.
+   *
+   * The sheet was built around a single press at the bottom, on the argument that most mornings
+   * are one decision asked twice. True, and still not the whole morning: agreeing with the one
+   * answer you are reading meant unticking every row of every other answer first, which is the
+   * opposite of what the sheet was for. So each answer carries its own button, saying what
+   * accepting it does, and the press at the bottom still takes the lot.
+   */
+  const apply = useCallback(async (only?: Answer) => {
+    const sending = only ? pressFor([only]) : press;
+    if (sending.cards.length === 0 || busy) return;
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/desk/apply", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ accept: press.cards }),
+        body: JSON.stringify({ accept: sending.cards }),
       });
       const body = (await res.json()) as { applied?: { id: number }[]; failed?: { error: string }[]; desk?: DeskDTO; error?: string };
       if (!res.ok || !body.desk) {
@@ -128,8 +146,10 @@ export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insight
         return;
       }
       settle(body.desk);
-      setDropped({});
-      setDone({ ids: (body.applied ?? []).map((a) => a.id), rows: press.rows, decisions: press.decisions });
+      // Only a full press clears the unticks: after a single answer the rest of the sheet is
+      // still on screen, and silently reticking rows you had just taken out would be a lie.
+      if (!only) setDropped({});
+      setDone({ ids: (body.applied ?? []).map((a) => a.id), rows: sending.rows, decisions: sending.decisions });
       if (body.failed && body.failed.length > 0) setError(`${body.failed.length} did not go through: ${body.failed[0]!.error}`);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setDone(null), UNDO_MS);
@@ -138,7 +158,7 @@ export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insight
     } finally {
       setBusy(false);
     }
-  }, [press, busy, settle]);
+  }, [press, pressFor, busy, settle]);
 
   const undo = useCallback(async () => {
     if (!done) return;
@@ -287,6 +307,10 @@ export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insight
             {answers.map((answer) => {
               const liveRows = answer.rows.filter(live);
               const on = liveRows.length > 0;
+              const lists = listsRows(answer);
+              // An answer with no list under it is its own row as far as the keyboard goes, so
+              // the focus has to be visible on the line rather than on a list that is not there.
+              const headFocused = !lists && walk[focus]?.key === answer.rows[0]?.key;
               return (
                 <section key={answer.key} className="hairline-row px-5 py-4 flex flex-col gap-2.5" aria-label={sentenceFor(answer, liveRows.length)}>
                   {answer.asks ? (
@@ -305,28 +329,36 @@ export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insight
                     </div>
                   ) : (
                     <>
-                      <label className="flex items-start gap-3.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          className="focus-ring mt-1.5 w-[17px] h-[17px] accent-violet shrink-0"
-                          checked={on}
-                          onChange={() =>
-                            setDropped((d) => {
-                              const next = { ...d };
-                              for (const row of answer.rows) {
-                                if (on) next[row.key] = true;
-                                else delete next[row.key];
-                              }
-                              return next;
-                            })
-                          }
-                          aria-label={sentenceFor(answer, liveRows.length)}
-                        />
-                        <span className={`min-w-0 ${on ? "" : "opacity-45"}`}>
-                          <span className="block font-doc text-[19px] leading-snug">{sentenceFor(answer, liveRows.length)}</span>
-                          <span className="block mt-1 text-[12.5px] leading-relaxed text-fg-muted max-w-[72ch]">{becauseFor(answer, liveRows)}</span>
-                        </span>
-                      </label>
+                      <div className={`flex items-start gap-5 px-2 -mx-2 py-1 -my-1 rounded-sm ${headFocused ? "bg-layer-3" : ""}`}>
+                        <label className="flex items-start gap-3.5 cursor-pointer min-w-0 flex-1">
+                          <input
+                            type="checkbox"
+                            className="focus-ring mt-1.5 w-[17px] h-[17px] accent-violet shrink-0"
+                            checked={on}
+                            onChange={() =>
+                              setDropped((d) => {
+                                const next = { ...d };
+                                for (const row of answer.rows) {
+                                  if (on) next[row.key] = true;
+                                  else delete next[row.key];
+                                }
+                                return next;
+                              })
+                            }
+                            aria-label={sentenceFor(answer, liveRows.length)}
+                          />
+                          <span className={`min-w-0 ${on ? "" : "opacity-45"}`}>
+                            <span className="block font-doc text-[19px] leading-snug">{sentenceFor(answer, liveRows.length)}</span>
+                            <span className="block mt-1 text-[12.5px] leading-relaxed text-fg-muted max-w-[72ch]">{answer.because}</span>
+                          </span>
+                        </label>
+                        {/* This answer alone, in the words of what accepting it does. The press at
+                            the bottom is still there for the whole sheet; this is for the morning
+                            where you agree with one of five and not the other four. */}
+                        <Button size="sm" disabled={busy || liveRows.length === 0} onClick={() => void apply(answer)}>
+                          {PRIMARY_LABELS[answer.kind](liveRows.length)}
+                        </Button>
+                      </div>
 
                       <div className="flex items-start gap-4 flex-wrap pl-[31px]">
                         <button
@@ -380,42 +412,44 @@ export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insight
                         </div>
                       )}
 
-                      {/* Which ones: every row the answer covers, each droppable on its own. */}
-                      <div className={`flex flex-col pl-[31px] ${on ? "" : "opacity-45"}`}>
-                        {answer.rows.map((row) => {
-                          const rowOn = live(row);
-                          const focused = walk[focus]?.key === row.key;
-                          return (
-                            <label
-                              key={row.key}
-                              title={row.title}
-                              className={`group flex items-center gap-3 px-2 -mx-2 h-7 rounded-sm cursor-pointer ${focused ? "bg-layer-3" : "hover:bg-layer-2"}`}
-                            >
-                              <input
-                                type="checkbox"
-                                className="focus-ring w-[14px] h-[14px] accent-violet shrink-0"
-                                checked={rowOn}
-                                onChange={() =>
-                                  setDropped((d) => {
-                                    const next = { ...d };
-                                    if (rowOn) next[row.key] = true;
-                                    else delete next[row.key];
-                                    return next;
-                                  })
-                                }
-                                aria-label={row.title}
-                              />
-                              <span className={`min-w-0 flex-1 truncate text-[13px] ${rowOn ? "text-fg-muted" : "text-fg-faint line-through"}`}>
-                                {row.title}
-                              </span>
-                              {row.where && <span className="shrink-0 hidden sm:block w-[132px] truncate text-[11.5px] text-fg-faint">{row.where}</span>}
-                              <span className={`shrink-0 w-10 text-right font-mono tabular-nums text-[11.5px] ${rowOn ? lateTint(row.waitedDays) : "text-fg-faint"}`}>
-                                {row.waitedDays}d
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
+                      {/* Which ones: every row a counted answer covers, each droppable on its own. */}
+                      {lists && (
+                        <div className={`flex flex-col pl-[31px] ${on ? "" : "opacity-45"}`}>
+                          {answer.rows.map((row) => {
+                            const rowOn = live(row);
+                            const focused = walk[focus]?.key === row.key;
+                            return (
+                              <label
+                                key={row.key}
+                                title={row.title}
+                                className={`group flex items-center gap-3 px-2 -mx-2 h-7 rounded-sm cursor-pointer ${focused ? "bg-layer-3" : "hover:bg-layer-2"}`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="focus-ring w-[14px] h-[14px] accent-violet shrink-0"
+                                  checked={rowOn}
+                                  onChange={() =>
+                                    setDropped((d) => {
+                                      const next = { ...d };
+                                      if (rowOn) next[row.key] = true;
+                                      else delete next[row.key];
+                                      return next;
+                                    })
+                                  }
+                                  aria-label={row.title}
+                                />
+                                <span className={`min-w-0 flex-1 truncate text-[13px] ${rowOn ? "text-fg-muted" : "text-fg-faint line-through"}`}>
+                                  {row.title}
+                                </span>
+                                {row.where && <span className="shrink-0 hidden sm:block w-[132px] truncate text-[11.5px] text-fg-faint">{row.where}</span>}
+                                <span className={`shrink-0 w-10 text-right font-mono tabular-nums text-[11.5px] ${rowOn ? lateTint(row.waitedDays) : "text-fg-faint"}`}>
+                                  {row.waitedDays}d
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
                     </>
                   )}
                 </section>

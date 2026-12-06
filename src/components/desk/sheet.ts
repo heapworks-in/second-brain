@@ -28,6 +28,9 @@ export interface Answer {
   /** The cards folded into this answer. Accepting the answer accepts all of them. */
   proposalIds: number[];
   rows: SheetRow[];
+  /** The one place every row of this answer sits, empty when the kind has no place to name.
+   * Folding never crosses it, so a single name is always the truth. */
+  where: string;
   /** The evidence, from the cards themselves -- one line, already written by the generator. */
   because: string;
   /** Needs you rather than a press: nothing here can know the answer. */
@@ -52,59 +55,50 @@ export function word(n: number): string {
 }
 
 /**
+ * Whether the rows are named under the sentence, or the sentence is already the row.
+ *
+ * Only the two kinds that count things need a list: "Plan the six overdue tasks" is a number
+ * nobody can agree to without seeing the six. Everything else is one thing, and its sentence
+ * names that thing -- so listing it underneath as a one-item list with its own tick printed the
+ * same line twice under a heading that said neither.
+ */
+export function listsRows(answer: Answer): boolean {
+  return answer.kind === "task_overdue" || answer.kind === "capture_unfiled";
+}
+
+/**
  * The sentence an answer makes, as a function of how many of its rows are still ticked.
  *
- * Two kinds get their own grammar because those two are the ones that group, and a count inside
- * a sentence has to agree with it. Everything else borrows the phrasing the buttons have always
- * used -- `PRIMARY_LABELS` is the house vocabulary and the server's own past tense is built from
- * the same words, so the sheet, the button and the receipt all say the same thing.
+ * The two counting kinds get their own grammar, because a count inside a sentence has to agree
+ * with it and has to say where it counted. Every other kind names the one thing it is about and
+ * leaves the verb to its button: "Take it off the plan" over a row reading "Identify all
+ * Work-streams in FO" is a heading that says nothing and a button that says it twice.
+ * `PRIMARY_LABELS` is still the house vocabulary -- it just lives on the buttons now, where the
+ * server's own past tense is built from the same words.
  */
 export function sentenceFor(answer: Answer, live: number): string {
   switch (answer.kind) {
-    case "task_overdue":
-      return live === 1 ? "Plan the one overdue task for today." : `Plan the ${word(live)} overdue tasks for today.`;
+    case "task_overdue": {
+      const what = live === 1 ? "the one overdue task" : `the ${word(live)} overdue tasks`;
+      return answer.where === "" ? `Plan ${what} for today.` : `Plan ${what} in ${answer.where} for today.`;
+    }
     case "capture_unfiled": {
       const what = live === 1 ? "one loose capture" : `${word(live)} loose captures`;
       return answer.destination ? `File the ${what} into ${answer.destination}.` : `File the ${what}.`;
     }
-    case "prediction_due":
-      return answer.rows[0]?.title ?? "Resolve it.";
     default:
-      return `${PRIMARY_LABELS[answer.kind](live)}.`;
+      return answer.rows[0]?.title ?? `${PRIMARY_LABELS[answer.kind](live)}.`;
   }
-}
-
-/**
- * The evidence line, which for a folded answer has to be composed rather than borrowed.
- *
- * Two overdue cards each say "oldest due 1 November, nothing set aside today", and printing that
- * twice would be the clutter the sheet exists to remove. So a folded answer says where its rows
- * sit -- six here, four there -- and then the shared evidence once.
- */
-export function becauseFor(answer: Answer, live: SheetRow[]): string {
-  if (answer.proposalIds.length < 2 || live.length === 0) return answer.because;
-  const counts = new Map<string, number>();
-  for (const row of live) {
-    if (row.where === "") continue;
-    counts.set(row.where, (counts.get(row.where) ?? 0) + 1);
-  }
-  // Only worth saying when the rows are split across places: "one in Inbox" in front of a
-  // sentence that already says Inbox is the clutter this line exists to remove.
-  if (counts.size < 2) return answer.because;
-  const places = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([where, n]) => `${word(n)} in ${where}`);
-  if (places.length === 0) return answer.because;
-  const list = places.length === 1 ? places[0]! : `${places.slice(0, -1).join(", ")} and ${places[places.length - 1]!}`;
-  return `${list[0]!.toUpperCase()}${list.slice(1)}. ${answer.because}`;
 }
 
 /**
  * Fold the open cards into answers.
  *
- * Only two kinds fold, and they fold on the thing that makes them the same answer: every overdue
- * card is "plan these for today" whichever container it came from, and captures fold per
- * destination because filing into two different projects is two different decisions. Everything
- * else is one card, one answer -- grouping those would be the kind of cleverness that makes a
- * press mean something other than what it says.
+ * Only two kinds fold, and both fold within one place rather than across places: overdue tasks
+ * per project, captures per destination. Two projects are two decisions and so are two
+ * destinations -- "plan these ten for today" spanning a lab build and a career plan is a press
+ * nobody can mean. Everything else is one card, one answer -- grouping those would be the kind
+ * of cleverness that makes a press mean something other than what it says.
  *
  * Order is the ranker's, by the best-ranked card in each answer: the sheet is read top to bottom
  * and the worst consequence belongs first.
@@ -113,8 +107,17 @@ export function toAnswers(list: ProposalDTO[]): Answer[] {
   const byKey = new Map<string, { answer: Answer; rank: number }>();
 
   for (const p of list) {
+    const where = p.rows[0]?.where ?? "";
     const key =
-      p.kind === "task_overdue" ? "task_overdue" : p.kind === "capture_unfiled" ? `capture_unfiled:${p.destination ?? ""}` : `${p.kind}:${p.id}`;
+      p.kind === "task_overdue"
+        ? // Per project, which is how the generator drew the cards in the first place: a container
+          // is the honest cause of its tasks being late, and folding two of them back together
+          // made one press plan ten tasks across two projects for today. A task with no container
+          // has no cause to name and so never folds, for the same reason the generator says.
+          `task_overdue:${where || p.id}`
+        : p.kind === "capture_unfiled"
+          ? `capture_unfiled:${p.destination ?? ""}`
+          : `${p.kind}:${p.id}`;
     const existing = byKey.get(key);
     const rows: SheetRow[] = p.rows.map((r, i) => ({
       key: `${p.id}:${r.ref ?? i}`,
@@ -140,6 +143,7 @@ export function toAnswers(list: ProposalDTO[]): Answer[] {
         kind: p.kind,
         proposalIds: [p.id],
         rows,
+        where,
         because: p.detail,
         // A prediction asks what happened in a world this cannot see. Resolving it is the one
         // thing on the desk that is not a draft waiting for a press.

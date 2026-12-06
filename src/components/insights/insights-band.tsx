@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, CircleAlert, CircleCheck, Info } from "lucide-react";
 import type { Insight } from "@/domain/insights";
@@ -27,10 +28,22 @@ const TONE: Record<Insight["severity"], { icon: typeof Info; className: string; 
  */
 const LOOK = "focus-ring rounded-sm mt-0.5 flex items-center gap-1 self-start text-[12px] text-fg-faint hover:text-fg";
 
+/** How many findings stand open before the rest wait behind a line.
+ *
+ * The band is sorted worst first, so three is three of the worst. Six of them, each a card the
+ * width of the page, filled the first screen of the desk and pushed every decision below the
+ * fold -- which inverts the page: the things asking nothing of you were all you could see, and
+ * the things waiting on a press were the ones you had to go looking for. */
+const STANDING = 3;
+
 export function InsightsBand({ insights }: { insights: Insight[] }) {
+  const [all, setAll] = useState(false);
+
   if (insights.length === 0) return null;
 
   const blocked = insights.filter((i) => i.severity === "blocked").length;
+  const held = insights.length - STANDING;
+  const shown = all ? insights : insights.slice(0, STANDING);
 
   return (
     <section className="flex flex-col gap-2" aria-label="What this noticed">
@@ -39,9 +52,18 @@ export function InsightsBand({ insights }: { insights: Insight[] }) {
         <span className="font-mono tabular-nums text-[11px] text-fg-faint">
           {blocked > 0 ? `${blocked} not working` : "nothing to decide here"}
         </span>
+        {held > 0 && (
+          <button
+            type="button"
+            onClick={() => setAll((v) => !v)}
+            className="focus-ring rounded-sm text-[11px] text-fg-faint hover:text-fg"
+          >
+            {all ? "Show fewer" : `${held} more`}
+          </button>
+        )}
       </div>
 
-      {insights.map((insight) => {
+      {shown.map((insight) => {
         const tone = TONE[insight.severity];
         const Icon = tone.icon;
         return (

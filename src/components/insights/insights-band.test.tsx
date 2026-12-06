@@ -35,6 +35,23 @@ describe("InsightsBand", () => {
     expect(container.firstChild).toBeNull();
   });
 
+  /* Six findings, each a card the width of the page, filled the first screen of the desk and
+     put every decision below the fold. */
+  it("stands three of them up and keeps the rest behind a line", () => {
+    const many = [1, 2, 3, 4, 5].map((n) => insight({ id: `i${n}`, headline: `Finding ${n}` }));
+    render(<InsightsBand insights={many} />);
+    expect(screen.getByRole("heading", { name: /Finding 3/ })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /Finding 4/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "2 more" }));
+    expect(screen.getByRole("heading", { name: /Finding 5/ })).toBeTruthy();
+  });
+
+  it("holds nothing back when there is nothing to hold back", () => {
+    render(<InsightsBand insights={[insight(), insight({ id: "y" })]} />);
+    expect(screen.queryByRole("button", { name: /more/ })).toBeNull();
+  });
+
   it("names the severity for a screen reader, which cannot see the colour", () => {
     render(<InsightsBand insights={[insight({ severity: "blocked" })]} />);
     expect(screen.getByRole("heading", { name: /Not working/ })).toBeTruthy();
