@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "motion/react";
 import type { Icon as Glyph } from "@phosphor-icons/react";
-import { isNavActive, type IconName, type NavItem } from "../nav";
+import { GROUP_LABEL, NAV_GROUPS, isNavActive, type IconName, type NavItem } from "../nav";
 import { Kbd } from "../ui";
 
 /** The views the pill does not carry, listed above it. */
@@ -28,6 +28,13 @@ export function DockSheet({
 }) {
   const reduce = useReducedMotion();
   const firstRef = useRef<HTMLAnchorElement>(null);
+  // A flat list of fourteen reads as a drawer of everything. The same fourteen under their
+  // headings is four short lists, and the heading is what says which one to read.
+  const ordered: (NavItem | string)[] = NAV_GROUPS.flatMap((group) => {
+    const rows = items.filter((n) => n.group === group);
+    return rows.length === 0 ? [] : [GROUP_LABEL[group], ...rows];
+  });
+  const firstLink = ordered.findIndex((entry) => typeof entry !== "string");
 
   useEffect(() => {
     firstRef.current?.focus();
@@ -53,15 +60,22 @@ export function DockSheet({
         initial={reduce ? false : { opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: reduce ? 0 : 0.15 }}
-        className="panel rounded-lg list-none m-0 p-1.5 w-56 flex flex-col gap-0.5"
+        className="panel rounded-lg list-none m-0 p-1.5 w-56 flex flex-col gap-0.5 max-h-[70vh] overflow-y-auto"
       >
-        {items.map((item, i) => {
+        {ordered.map((item, i) => {
+          if (typeof item === "string") {
+            return (
+              <li key={`group:${item}`} className="micro px-3 pt-3 pb-1 first:pt-1">
+                {item}
+              </li>
+            );
+          }
           const Icon = icons[item.icon];
           const active = isNavActive(pathname, item.href);
           return (
             <li key={item.href}>
               <Link
-                ref={i === 0 ? firstRef : undefined}
+                ref={i === firstLink ? firstRef : undefined}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
                 onClick={onNavigate}

@@ -11,8 +11,29 @@ vi.mock("next/navigation", () => ({ usePathname: () => route.path, useRouter: ()
 
 const FIELD = "Ask, capture, or add a task";
 const ROWS = ["Home", "Desk, 2 waiting", "Debrief", "Planner", "Inbox, 3 waiting", "Search", "Capture", "More"];
-/** Everything the pill no longer carries, in sheet order. */
-const SHEET = ["Goals", "Review", "Log", "Projects", "People", "Trackers", "Activity", "Library", "Archive", "Settings", "Help"];
+/** Everything the pill no longer carries, in sheet order: grouped, each under its heading. */
+const SHEET = [
+  "Direction",
+  "Goals",
+  "Review",
+  "Log",
+  "Collections",
+  "Projects",
+  "People",
+  "Trackers",
+  "Library",
+  "Archive",
+  "This machine",
+  "Activity",
+  "Settings",
+  "Help",
+];
+
+/** Headings are list items too; the rows are the ones that link somewhere. */
+function sheetRows(): (string | null)[] {
+  const sheet = screen.getByRole("list", { name: "More views" });
+  return Array.from(sheet.querySelectorAll("li")).map((li) => li.textContent);
+}
 
 /** The polls the dock inherited from the sidebar, plus capture and the link it watches. */
 function stubFetch(itemStatus = "pending") {
@@ -204,8 +225,7 @@ describe("Dock", () => {
     expect(more.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more);
     expect(more.getAttribute("aria-expanded")).toBe("true");
-    const sheet = screen.getByRole("list", { name: "More views" });
-    expect(Array.from(sheet.querySelectorAll("a")).map((a) => a.textContent)).toEqual(SHEET.map((label) => expect.stringContaining(label)));
+    expect(sheetRows()).toEqual(SHEET.map((label) => expect.stringContaining(label)));
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("list", { name: "More views" })).toBeNull());
     expect(document.activeElement).toBe(more);
@@ -216,11 +236,9 @@ describe("Dock", () => {
     mount();
     await waitFor(() => expect(labels()).toEqual(["Planner", "Inbox, 3 waiting", "Search", "Capture", "More"]));
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    const sheet = screen.getByRole("list", { name: "More views" });
-    // Home and the Desk are on the wide pill, so on a phone they belong in here instead.
-    expect(Array.from(sheet.querySelectorAll("a")).map((a) => a.textContent)).toEqual(
-      ["Home", "Desk", "Debrief", ...SHEET].map((label) => expect.stringContaining(label)),
-    );
+    // Home and the Desk are on the wide pill, so on a phone they belong in here instead --
+    // under the heading they would have had anyway, rather than loose at the top.
+    expect(sheetRows()).toEqual(["The day", "Home", "Desk", "Debrief", ...SHEET].map((label) => expect.stringContaining(label)));
   });
 
   /* Activity's dot was the one thing the pill showed that is not a destination. It moved into

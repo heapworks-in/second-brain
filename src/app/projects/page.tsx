@@ -9,6 +9,8 @@ import { ResourceCard } from "@/components/tasks/resource-card";
 import { NewContainerForm } from "@/components/new-container-form";
 import { PageHeader, SectionHeading, EmptyState } from "@/components/ui";
 import { KIND_ICON } from "@/components/type-icon";
+import { RESOURCE_CATEGORIES } from "@/db/enums";
+import { titleCase } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +32,9 @@ export default function ProjectsPage() {
   const projects = sortProjects(serializeContainers(db, listContainers(db, { kind: "project", ...active })), today);
   const areas = serializeContainers(db, listContainers(db, { kind: "area", ...active }));
   const resources = serializeContainers(db, listContainers(db, { kind: "resource", ...active }));
+  // Resources keep their categories: the heading is how a long shelf stays findable, and it
+  // was never the thing making this page three pages.
+  const byCategory = RESOURCE_CATEGORIES.map((cat) => ({ cat, list: resources.filter((r) => (r.category ?? "other") === cat) })).filter((g) => g.list.length > 0);
   const dueThisWeek = projects.filter((p) => {
     if (!p.deadline) return false;
     const days = daysBetween(today, p.deadline);
@@ -41,8 +46,17 @@ export default function ProjectsPage() {
         title="Projects"
         meta={
           <>
-            <span className="font-mono">{projects.length}</span> projects, <span className="font-mono">{areas.length}</span> areas,{" "}
-            <span className="font-mono">{resources.length}</span> resources
+            <a href="#projects" className="focus-ring rounded-sm hover:text-fg">
+              <span className="font-mono">{projects.length}</span> projects
+            </a>
+            {", "}
+            <a href="#areas" className="focus-ring rounded-sm hover:text-fg">
+              <span className="font-mono">{areas.length}</span> areas
+            </a>
+            {", "}
+            <a href="#resources" className="focus-ring rounded-sm hover:text-fg">
+              <span className="font-mono">{resources.length}</span> resources
+            </a>
             {dueThisWeek > 0 && (
               <>
                 {" · "}
@@ -79,14 +93,21 @@ export default function ProjectsPage() {
       </section>
       <section id="resources" className="flex flex-col gap-2 scroll-mt-8">
         <SectionHeading count={resources.length}>Resources</SectionHeading>
-        {resources.length === 0 ? (
+        {byCategory.length === 0 ? (
           <EmptyState icon={KIND_ICON.resource} text="No resources yet. A resource is a topic you keep collecting on." />
         ) : (
-          <div className={GRID}>
-            {resources.map((r) => (
-              <ResourceCard key={r.id} resource={r} now={now} />
-            ))}
-          </div>
+          byCategory.map((g) => (
+            <div key={g.cat} className="flex flex-col gap-2">
+              <span className="micro">
+                {titleCase(g.cat)} <span className="font-mono text-fg-faint">{g.list.length}</span>
+              </span>
+              <div className={GRID}>
+                {g.list.map((r) => (
+                  <ResourceCard key={r.id} resource={r} now={now} />
+                ))}
+              </div>
+            </div>
+          ))
         )}
       </section>
     </div>

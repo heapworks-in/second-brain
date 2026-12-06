@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
-import { NAV_ITEMS, SEARCH_ITEM, CAPTURE_ITEM, type IconName } from "./nav";
+import { ALL_ITEMS, type IconName } from "./nav";
 import { Icon } from "./icons";
 import { Kbd } from "./ui";
 import { todayLocal } from "./activity/format";
@@ -45,7 +45,7 @@ export function CommandPalette() {
 
   const commands = useMemo<Command[]>(
     () =>
-      [...NAV_ITEMS, SEARCH_ITEM, CAPTURE_ITEM].map((n) => ({
+      ALL_ITEMS.map((n) => ({
         id: n.href,
         label: n.label,
         hint: n.shortcut,

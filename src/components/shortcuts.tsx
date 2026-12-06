@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { NAV_ITEMS, SEARCH_ITEM, CAPTURE_ITEM } from "./nav";
+import { ALL_ITEMS } from "./nav";
 import { useFocus, type UseFocusResult } from "./focus/use-focus";
 
 const SEQUENCE_WINDOW_MS = 900;
@@ -54,7 +54,7 @@ export function Shortcuts() {
   });
   useEffect(() => {
     let pendingG = 0;
-    const byLetter = new Map([...NAV_ITEMS, SEARCH_ITEM, CAPTURE_ITEM].map((n) => [n.shortcut.split(" ")[1], n.href]));
+    const byLetter = new Map(ALL_ITEMS.map((n) => [n.shortcut.split(" ")[1], n.href]));
     function onKey(e: KeyboardEvent) {
       // A chord, checked on its own before the plain-letter guard below turns any modifier
       // away: `⌘⇧F` (or `Ctrl⇧F`, off Mac) works from wherever the keyboard already sits, the
