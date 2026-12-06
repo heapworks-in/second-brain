@@ -30,7 +30,11 @@ describe("POST /api/eval", () => {
     expect((await res.json()).error).toContain("No eval set at");
   });
 
-  it("scores retrieval against the corpus", async () => {
+  /* Embeds a real corpus and scores every case against it, which takes about twenty-nine
+     seconds on this machine -- under vitest's thirty-second default that passed alone and failed
+     whenever the full suite was competing for the same cores. The work is the point of the test,
+     so the limit moves rather than the corpus. */
+  it("scores retrieval against the corpus", { timeout: 120_000 }, async () => {
     captureNote(getDb(), { title: "Weekly time budget", body: "Deep block, every workday morning, 90 minutes." });
     captureNote(getDb(), { title: "Handling slippage", body: "Never miss twice in a row. Shrink, do not skip." });
     seed({

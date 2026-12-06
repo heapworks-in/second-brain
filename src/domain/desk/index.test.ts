@@ -1,7 +1,8 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { makeTestDb, type TestDb } from "@/test/db";
 import { proposals } from "@/db/schema";
 import { deskPayload } from "./index";
+import { completeTask, createTask } from "@/domain/tasks";
 
 let t: TestDb;
 afterEach(() => t?.cleanup());
@@ -47,5 +48,52 @@ describe("deskPayload: what counts as answered today", () => {
     t = makeTestDb();
     decided(new Date(2026, 10, 10, 12, 0));
     expect(deskPayload(t.db, JUST_AFTER_MIDNIGHT).decidedToday).toBe(0);
+  });
+});
+
+/* Before the review band there was no way to finish a task, so a card could never go stale
+   between sweeps. Now ticking yesterday off must not leave today offering the same work. */
+describe("a card whose work was finished since the sweep", () => {
+  let fresh: TestDb;
+  beforeEach(() => {
+    fresh = makeTestDb();
+  });
+  afterEach(() => fresh.cleanup());
+
+  const NOW = new Date("2026-12-06T09:00:00.000Z");
+
+  function overdueCard(db: TestDb["db"], taskIds: number[]) {
+    db.insert(proposals)
+      .values({
+        kind: "task_overdue",
+        source: "task",
+        sourceRef: "container:1:overdue",
+        title: `${taskIds.length} tasks are overdue`,
+        detail: "Oldest due 2026-11-01.",
+        payload: JSON.stringify({ taskIds, count: taskIds.length }),
+        rank: 0.75,
+        createdAt: NOW.toISOString(),
+      })
+      .run();
+  }
+
+  it("stops counting the ones that are done", () => {
+    const db = fresh.db;
+    const a = createTask(db, { title: "Still open", dueDate: "2026-11-01" });
+    const b = createTask(db, { title: "Finished this morning", dueDate: "2026-11-01" });
+    overdueCard(db, [a.id, b.id]);
+    completeTask(db, b.id);
+
+    const card = deskPayload(db, NOW).proposals.find((p) => p.kind === "task_overdue");
+    expect(card?.rows.map((r) => r.title)).toEqual(["Still open"]);
+  });
+
+  it("leaves the page entirely once none of its work is left", () => {
+    const db = fresh.db;
+    const a = createTask(db, { title: "Finished this morning", dueDate: "2026-11-01" });
+    overdueCard(db, [a.id]);
+    completeTask(db, a.id);
+
+    expect(deskPayload(db, NOW).proposals.filter((p) => p.kind === "task_overdue")).toEqual([]);
   });
 });

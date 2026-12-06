@@ -3,6 +3,8 @@ import { Crumb } from "@/components/shell/crumb";
 import { DeskPage } from "@/components/desk/desk-page";
 import { deskPayload } from "@/domain/desk";
 import { collectInsights } from "@/domain/insights";
+import { lastUnanswered } from "@/domain/plan";
+import { localDay } from "@/domain/activity";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +27,9 @@ export default async function Desk({ searchParams }: { searchParams: Promise<{ p
   const db = getDb();
   const desk = deskPayload(db, now);
   const insights = collectInsights(db, now);
+  // The question the app has never asked, and the one that makes every count below it true.
+  const today = localDay(now.toISOString());
+  const review = lastUnanswered(db, today);
   const wanted = Number(p);
   if (Number.isInteger(wanted)) {
     const i = desk.proposals.findIndex((proposal) => proposal.id === wanted);
@@ -33,7 +38,7 @@ export default async function Desk({ searchParams }: { searchParams: Promise<{ p
   return (
     <>
       <Crumb title="Desk" />
-      <DeskPage initial={desk} insights={insights} />
+      <DeskPage initial={desk} insights={insights} review={review} today={today} />
     </>
   );
 }

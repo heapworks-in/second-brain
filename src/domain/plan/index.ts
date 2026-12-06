@@ -1,9 +1,9 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { DB } from "@/db/client";
-import { dailyPlanEntries, tasks, type Task } from "@/db/schema";
+import { containers, dailyPlanEntries, tasks, type Task } from "@/db/schema";
 import { blocksByTask, clearBlocks } from "@/domain/blocks";
 import { addDays } from "@/domain/activity";
-import { requireMine } from "@/domain/tasks";
+import { completeTask, getTask, reopenTask, requireMine } from "@/domain/tasks";
 import { nowIso } from "@/lib/time";
 
 /** A task as it sits on one day's plan: the task's own row, with the plan entry's id and the
@@ -109,4 +109,91 @@ export function sortPlanByTime(db: DB, date: string): PlanTask[] {
   const blocked = current.filter((t) => firstStart(t.id) !== undefined).sort((a, b) => firstStart(a.id)!.localeCompare(firstStart(b.id)!));
   const rest = current.filter((t) => firstStart(t.id) === undefined);
   return reorderPlan(db, date, [...blocked, ...rest].map((t) => t.id));
+}
+
+/**
+ * How far back the app will ask about a day.
+ *
+ * Long enough to cover a weekend and a short holiday, short enough that coming back after a
+ * month is not met with thirty questions nobody can answer. A plan older than this is never
+ * asked about and never written to: the honest state of a day nobody remembers is unanswered.
+ */
+const ASK_BACK_DAYS = 14;
+
+/** A past day waiting to be looked back on: what was planned, and whether it is finished with. */
+export interface PlanReview {
+  date: string;
+  tasks: { id: number; title: string; where: string | null; done: boolean }[];
+}
+
+/**
+ * The most recent past day whose plan has never been answered for.
+ *
+ * This is the question the app has never asked. Every number it reports about work -- overdue,
+ * stalled, never completed -- is computed from task rows that only a person can close, because
+ * the work itself happens where this machine cannot see it. Sixty-five open tasks and not one
+ * completion is what a planner with no return leg produces: it is not a record of nothing
+ * happening, it is a record of never having asked.
+ *
+ * Today is not offered. A day is reviewed once it is over, and asking at noon what happened
+ * teaches the habit that the answer is "not yet".
+ */
+export function lastUnanswered(db: DB, today: string): PlanReview | null {
+  const date = db
+    .select({ date: dailyPlanEntries.date })
+    .from(dailyPlanEntries)
+    .where(and(lt(dailyPlanEntries.date, today), gte(dailyPlanEntries.date, addDays(today, -ASK_BACK_DAYS)), isNull(dailyPlanEntries.answeredAt)))
+    .orderBy(desc(dailyPlanEntries.date))
+    .get()?.date;
+  if (date === undefined) return null;
+
+  const rows = db
+    .select({ task: tasks, where: containers.name })
+    .from(dailyPlanEntries)
+    .innerJoin(tasks, eq(tasks.id, dailyPlanEntries.taskId))
+    .leftJoin(containers, eq(containers.id, tasks.containerId))
+    .where(eq(dailyPlanEntries.date, date))
+    .orderBy(asc(dailyPlanEntries.sortOrder), asc(dailyPlanEntries.id))
+    .all();
+
+  return {
+    date,
+    // Already finished is shown ticked rather than hidden: a day's plan is the thing being
+    // looked back on, and a list that quietly drops the one you did read as if you had done less.
+    tasks: rows.map((r) => ({ id: r.task.id, title: r.task.title, where: r.where, done: r.task.status === "done" })),
+  };
+}
+
+/**
+ * Answer for a day: these got done, the rest did not.
+ *
+ * The whole day is answered in one write, including the empty answer -- "none of it" is a fact
+ * about the day, not a refusal to say. Only tasks on that day's plan can be closed by it, so a
+ * stale page cannot complete something the day never carried.
+ *
+ * Returns what to put back to undo it, because this is the one write in the app that a mis-tick
+ * makes permanent-looking: a task marked done leaves every open-work surface at once.
+ */
+export function answerPlan(db: DB, date: string, doneIds: number[], now: Date): { completed: number[] } {
+  const planned = new Set(listPlan(db, date).map((t) => t.id));
+  const completed: number[] = [];
+  db.transaction(() => {
+    for (const id of doneIds) {
+      if (!planned.has(id)) continue;
+      const before = getTask(db, id);
+      if (!before || before.status === "done") continue;
+      completeTask(db, id);
+      completed.push(id);
+    }
+    db.update(dailyPlanEntries).set({ answeredAt: now.toISOString() }).where(eq(dailyPlanEntries.date, date)).run();
+  });
+  return { completed };
+}
+
+/** Put a day's review back: the tasks it closed reopen, and the day is unanswered again. */
+export function unanswerPlan(db: DB, date: string, completed: number[]): void {
+  db.transaction(() => {
+    for (const id of completed) reopenTask(db, id);
+    db.update(dailyPlanEntries).set({ answeredAt: null }).where(eq(dailyPlanEntries.date, date)).run();
+  });
 }

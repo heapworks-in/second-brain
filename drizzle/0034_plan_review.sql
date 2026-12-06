@@ -1,0 +1,1 @@
+ALTER TABLE `daily_plan_entries` ADD `answered_at` text;

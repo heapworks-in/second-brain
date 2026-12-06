@@ -465,6 +465,16 @@ export const dailyPlanEntries = sqliteTable(
       .references(() => tasks.id, { onDelete: "cascade" }),
     sortOrder: integer("sort_order").notNull().default(0),
     createdAt: text("created_at").notNull(),
+    /**
+     * When the day was looked back on, whatever the answer was.
+     *
+     * The app cannot see the work -- it happens on a machine this one will never read -- so the
+     * only way a task is ever finished is being told. Without this column there is no difference
+     * in the data between a day nobody has reviewed and a day reviewed as "none of it happened",
+     * and the second is a real answer worth keeping: four tasks planned and none done is the
+     * fact that makes the fifth one honest. Null means the question has not been put yet.
+     */
+    answeredAt: text("answered_at"),
   },
   (t) => [uniqueIndex("daily_plan_date_task_idx").on(t.date, t.taskId), index("daily_plan_date_idx").on(t.date)],
 );

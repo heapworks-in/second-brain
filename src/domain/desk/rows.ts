@@ -59,7 +59,7 @@ export function rowsFor(db: DB, list: Proposal[], now: Date): Map<number, DeskRo
   const allIds = [...new Set([...wanted.values()].flat())];
   if (allIds.length > 0) {
     const rows = db
-      .select({ id: tasks.id, title: tasks.title, dueDate: tasks.dueDate, where: containers.name })
+      .select({ id: tasks.id, title: tasks.title, dueDate: tasks.dueDate, status: tasks.status, where: containers.name })
       .from(tasks)
       .leftJoin(containers, eq(containers.id, tasks.containerId))
       .where(inArray(tasks.id, allIds))
@@ -71,6 +71,11 @@ export function rowsFor(db: DB, list: Proposal[], now: Date): Map<number, DeskRo
         ids.flatMap((id) => {
           const row = byId.get(id);
           if (!row) return [];
+          // A card is a snapshot taken by the last sweep, and a task finished since is no longer
+          // something to plan. Until the review band existed nothing was ever finished between
+          // sweeps, so this could not arise; now ticking a task off yesterday must not leave the
+          // desk offering to plan it for today for the next quarter of an hour.
+          if (row.status !== "open") return [];
           return [{ ref: id, title: row.title, where: row.where ?? "", waitedDays: daysSince(row.dueDate, now) }];
         }),
       );

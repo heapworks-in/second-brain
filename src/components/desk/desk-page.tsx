@@ -11,7 +11,9 @@ import { listsRows, sentenceFor, toAnswers, word, type Answer, type SheetRow } f
 import { PRIMARY_LABELS } from "./answers";
 import { SweepReadout } from "./sweep-readout";
 import { InsightsBand } from "@/components/insights/insights-band";
+import { PlanReviewBand } from "./plan-review";
 import type { Insight } from "@/domain/insights";
+import type { PlanReview } from "@/domain/plan";
 
 /** How long the line offering to take the press back stays on screen. */
 const UNDO_MS = 12_000;
@@ -43,7 +45,18 @@ function lateTint(days: number): string {
  * survives -- j and k move, space unticks, Enter presses -- because that was the real virtue of
  * one-at-a-time and it never needed the hiding to work.
  */
-export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insights?: Insight[] }) {
+export function DeskPage({
+  initial,
+  insights = [],
+  review = null,
+  today,
+}: {
+  initial: DeskDTO;
+  insights?: Insight[];
+  /** The last day planned and never answered for, when there is one. */
+  review?: PlanReview | null;
+  today: string;
+}) {
   const [desk, setDesk] = useState(initial);
   const [sweep, setSweep] = useState<SweepResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -262,6 +275,9 @@ export function DeskPage({ initial, insights = [] }: { initial: DeskDTO; insight
 
   return (
     <div className="flex flex-col gap-5 w-full max-w-[64rem] mx-auto px-1 pt-2 sm:pt-5">
+      {/* Above everything, including a clear desk: "nothing is waiting on you" is only true if
+          the last day you planned has been spoken for. */}
+      <PlanReviewBand initial={review} today={today} onAnswered={reread} />
       {desk.proposals.length === 0 ? (
         <>
           <h1 className="m-0 font-doc text-[28px] leading-tight font-normal">

@@ -59,7 +59,7 @@ function stub(after: DeskDTO = empty, over: Record<string, unknown> = {}) {
 
 describe("the desk as a sheet", () => {
   it("opens with the answer, as a sentence, and names every row it covers", () => {
-    render(<DeskPage initial={desk()} />);
+    render(<DeskPage today="2026-12-06" initial={desk()} />);
     expect(screen.getByText("Plan the two overdue tasks in Atlas rollout for today.")).toBeTruthy();
     expect(screen.getByText("Audit one week of meetings")).toBeTruthy();
     expect(screen.getByText("Decline half of those meetings")).toBeTruthy();
@@ -69,14 +69,14 @@ describe("the desk as a sheet", () => {
   });
 
   it("folds two cards in the same project into one sentence and one press", () => {
-    render(<DeskPage initial={desk({ proposals: [card(), card({ id: 20, rank: 0.7, rows: [row(9, "Create the three logs", "Atlas rollout")] })], open: 2 })} />);
+    render(<DeskPage today="2026-12-06" initial={desk({ proposals: [card(), card({ id: 20, rank: 0.7, rows: [row(9, "Create the three logs", "Atlas rollout")] })], open: 2 })} />);
     expect(screen.getByText("Plan the three overdue tasks in Atlas rollout for today.")).toBeTruthy();
     // Two cards, one answer, one decision to agree to -- which is the whole point of folding.
     expect(screen.getByRole("button", { name: "Apply one decision" })).toBeTruthy();
   });
 
   it("recounts the sentence and the press as rows are unticked", async () => {
-    render(<DeskPage initial={desk()} />);
+    render(<DeskPage today="2026-12-06" initial={desk()} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Decline half of those meetings" }));
     await waitFor(() => expect(screen.getByText("Plan the one overdue task in Atlas rollout for today.")).toBeTruthy());
     expect(screen.getByText("1 of 2 rows")).toBeTruthy();
@@ -84,7 +84,7 @@ describe("the desk as a sheet", () => {
 
   it("sends only the rows still ticked, so a card can be split rather than taken whole", async () => {
     const calls = stub();
-    render(<DeskPage initial={desk()} />);
+    render(<DeskPage today="2026-12-06" initial={desk()} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Decline half of those meetings" }));
     fireEvent.click(screen.getByRole("button", { name: "Apply one decision" }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/desk/apply")).toBe(true));
@@ -103,14 +103,14 @@ describe("the desk as a sheet", () => {
     });
 
     it("carries its own button, saying what accepting it does", () => {
-      render(<DeskPage initial={two} />);
+      render(<DeskPage today="2026-12-06" initial={two} />);
       expect(screen.getByRole("button", { name: "Plan all 2 for today" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "File it" })).toBeTruthy();
     });
 
     it("sends that answer alone and leaves the rest of the sheet standing", async () => {
       const calls = stub(desk({ proposals: [card()], open: 1 }));
-      render(<DeskPage initial={two} />);
+      render(<DeskPage today="2026-12-06" initial={two} />);
       fireEvent.click(screen.getByRole("button", { name: "File it" }));
       await waitFor(() => expect(calls.some((c) => c.url === "/api/desk/apply")).toBe(true));
       expect(calls.find((c) => c.url === "/api/desk/apply")!.body).toEqual({ accept: [{ id: 20 }] });
@@ -120,7 +120,7 @@ describe("the desk as a sheet", () => {
 
     it("keeps the rows you had unticked elsewhere, rather than reticking them behind you", async () => {
       stub(two);
-      render(<DeskPage initial={two} />);
+      render(<DeskPage today="2026-12-06" initial={two} />);
       fireEvent.click(screen.getByRole("checkbox", { name: "Decline half of those meetings" }));
       fireEvent.click(screen.getByRole("button", { name: "File it" }));
       // Cleared, this would read "3 of 3": the unticked row would have come back on its own.
@@ -128,14 +128,14 @@ describe("the desk as a sheet", () => {
     });
 
     it("has nothing to send once its own rows are all unticked", async () => {
-      render(<DeskPage initial={two} />);
+      render(<DeskPage today="2026-12-06" initial={two} />);
       fireEvent.click(screen.getByRole("checkbox", { name: "File the one loose capture into Atlas rollout." }));
       await waitFor(() => expect(screen.getByRole("button", { name: "File it" }).hasAttribute("disabled")).toBe(true));
     });
   });
 
   it("takes a whole answer out of the press without answering it", async () => {
-    render(<DeskPage initial={desk()} />);
+    render(<DeskPage today="2026-12-06" initial={desk()} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Plan the two overdue tasks in Atlas rollout for today." }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Nothing ticked" })).toBeTruthy());
     // Unticked is deferred, not refused: the rows are still on the sheet.
@@ -144,7 +144,7 @@ describe("the desk as a sheet", () => {
 
   it("offers to take the whole press back rather than asking first", async () => {
     stub();
-    render(<DeskPage initial={desk()} />);
+    render(<DeskPage today="2026-12-06" initial={desk()} />);
     fireEvent.click(screen.getByRole("button", { name: "Apply one decision" }));
     await waitFor(() => expect(screen.getByText(/The desk is clear/)).toBeTruthy());
     expect(screen.getByRole("button", { name: "Undo all of it" })).toBeTruthy();
@@ -152,21 +152,21 @@ describe("the desk as a sheet", () => {
 
   it("says so rather than going blank when the press partly fails", async () => {
     stub(desk(), { applied: [], failed: [{ id: 19, error: "That capture is no longer there" }] });
-    render(<DeskPage initial={desk()} />);
+    render(<DeskPage today="2026-12-06" initial={desk()} />);
     fireEvent.click(screen.getByRole("button", { name: "Apply one decision" }));
     await waitFor(() => expect(screen.getByText(/That capture is no longer there/)).toBeTruthy());
   });
 
   it("keeps a way to refuse a kind, which is the only thing the ranker learns from", async () => {
     const calls = stub(empty);
-    render(<DeskPage initial={desk()} />);
+    render(<DeskPage today="2026-12-06" initial={desk()} />);
     fireEvent.click(screen.getByRole("button", { name: "Never ask again" }));
     await waitFor(() => expect(calls.some((c) => c.url === "/api/desk/19")).toBe(true));
     expect(calls.find((c) => c.url === "/api/desk/19")!.body).toEqual({ decision: "dismiss" });
   });
 
   it("admits to a kind that keeps being refused, so its place on the sheet is legible", () => {
-    render(<DeskPage initial={desk({ proposals: [card({ dismissRate: 0.8 })] })} />);
+    render(<DeskPage today="2026-12-06" initial={desk({ proposals: [card({ dismissRate: 0.8 })] })} />);
     expect(screen.getByText("You refuse about 80% of these.")).toBeTruthy();
   });
 
@@ -184,7 +184,7 @@ describe("the desk as a sheet", () => {
     });
 
     it("asks instead of drafting, with no tick and nothing in the press", () => {
-      render(<DeskPage initial={prediction} />);
+      render(<DeskPage today="2026-12-06" initial={prediction} />);
       expect(screen.getByText("The staging queue will still be backed up by 2026-11-30")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Resolve it" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Nothing ticked" })).toBeTruthy();
@@ -194,7 +194,7 @@ describe("the desk as a sheet", () => {
   describe("the keyboard, which is what one-at-a-time was really protecting", () => {
     it("unticks the focused row with space and presses with Enter", async () => {
       const calls = stub();
-      render(<DeskPage initial={desk()} />);
+      render(<DeskPage today="2026-12-06" initial={desk()} />);
       fireEvent.keyDown(window, { key: " " });
       await waitFor(() => expect(screen.getByText("Plan the one overdue task in Atlas rollout for today.")).toBeTruthy());
       fireEvent.keyDown(window, { key: "Enter" });
@@ -204,7 +204,7 @@ describe("the desk as a sheet", () => {
 
     it("moves with j and k", async () => {
       stub();
-      render(<DeskPage initial={desk()} />);
+      render(<DeskPage today="2026-12-06" initial={desk()} />);
       fireEvent.keyDown(window, { key: "j" });
       fireEvent.keyDown(window, { key: " " });
       await waitFor(() => expect(screen.getByText("Plan the one overdue task in Atlas rollout for today.")).toBeTruthy());
@@ -212,7 +212,7 @@ describe("the desk as a sheet", () => {
     });
 
     it("stays out of the way of anything being typed into", () => {
-      render(<DeskPage initial={desk()} />);
+      render(<DeskPage today="2026-12-06" initial={desk()} />);
       const input = document.createElement("input");
       document.body.appendChild(input);
       fireEvent.keyDown(input, { key: " " });
@@ -221,13 +221,13 @@ describe("the desk as a sheet", () => {
   });
 
   it("names what a row is about and links to it", () => {
-    render(<DeskPage initial={desk()} />);
+    render(<DeskPage today="2026-12-06" initial={desk()} />);
     expect(screen.getByRole("link", { name: /Atlas rollout/ }).getAttribute("href")).toBe("/c/atlas-rollout");
   });
 
   it("hands an outside origin to the system instead of following it in the window", async () => {
     const calls = stub();
-    render(<DeskPage initial={desk({ proposals: [card({ origin: { label: "#platform", href: "https://slack.com/archives/C1/p1794429455856259" } })] })} />);
+    render(<DeskPage today="2026-12-06" initial={desk({ proposals: [card({ origin: { label: "#platform", href: "https://slack.com/archives/C1/p1794429455856259" } })] })} />);
     fireEvent.click(screen.getByRole("button", { name: /platform/ }));
     await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/open"))).toBe(true));
   });
@@ -235,21 +235,21 @@ describe("the desk as a sheet", () => {
   /* The whole argument for the knowledge base: the note you already wrote shows up beside the
    * thing that needed it, rather than waiting in a search box you have to remember to visit. */
   it("shows what the knowledge base already holds, and links to it", () => {
-    render(<DeskPage initial={desk({ proposals: [card({ brief: { itemId: 42, title: "Migration plan", excerpt: "We froze schema changes until the audit finishes." } })] })} />);
+    render(<DeskPage today="2026-12-06" initial={desk({ proposals: [card({ brief: { itemId: 42, title: "Migration plan", excerpt: "We froze schema changes until the audit finishes." } })] })} />);
     expect(screen.getByText("Migration plan")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Migration plan/ }).getAttribute("href")).toBe("/items/42");
   });
 
   describe("an empty desk", () => {
     it("is one line when there was nothing to do", () => {
-      render(<DeskPage initial={empty} />);
+      render(<DeskPage today="2026-12-06" initial={empty} />);
       expect(screen.getByRole("heading", { name: "The desk is clear." })).toBeTruthy();
       expect(screen.queryByRole("button", { name: /Apply/ })).toBeNull();
     });
 
     it("says what the press was worth once it has been cleared", async () => {
       stub();
-      render(<DeskPage initial={desk()} />);
+      render(<DeskPage today="2026-12-06" initial={desk()} />);
       fireEvent.click(screen.getByRole("button", { name: "Apply one decision" }));
       await waitFor(() => expect(screen.getByRole("heading", { name: /Applied one\. The desk is clear\./ })).toBeTruthy());
       expect(screen.getByText(/2 rows went through in one press/)).toBeTruthy();
@@ -263,7 +263,7 @@ describe("the noticed band", () => {
    *  which was that the seven had never been answered. */
   it("shows what was noticed above the decisions, with no buttons on it", () => {
     render(
-      <DeskPage
+      <DeskPage today="2026-12-06"
         initial={empty}
         insights={[{ id: "i", severity: "blocked", headline: "The calendar holds no meetings", detail: "So none is ever prepared." }]}
       />,

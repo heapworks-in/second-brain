@@ -64,21 +64,28 @@ export function deskPayload(db: DB, now: Date): DeskDTO {
   const briefs = briefsFor(db, rows.map((r) => r.id));
   const covered = rowsFor(db, rows, now);
 
-  const list: ProposalDTO[] = rows.map((r) => ({
-    id: r.id,
-    kind: r.kind,
-    source: r.source,
-    title: r.title,
-    detail: r.detail,
-    rank: r.rank,
-    createdAt: r.createdAt,
-    dismissRate: rates.get(r.kind) ?? 0,
-    count: countOf(r.payload),
-    origin: originOf(db, r.kind, parsePayload(r.payload)),
-    destination: destinationOf(r),
-    rows: covered.get(r.id) ?? [],
-    brief: briefOf(briefs.get(r.id)),
-  }));
+  // A card whose every row has been finished since the sweep has nothing left to propose. The
+  // next sweep expires it properly; this keeps it off the page in the meantime rather than
+  // drawing a sentence that counts to nothing.
+  const spent = (id: number, kind: string) => kind === "task_overdue" && (covered.get(id)?.length ?? 0) === 0;
+
+  const list: ProposalDTO[] = rows
+    .filter((r) => !spent(r.id, r.kind))
+    .map((r) => ({
+      id: r.id,
+      kind: r.kind,
+      source: r.source,
+      title: r.title,
+      detail: r.detail,
+      rank: r.rank,
+      createdAt: r.createdAt,
+      dismissRate: rates.get(r.kind) ?? 0,
+      count: countOf(r.payload),
+      origin: originOf(db, r.kind, parsePayload(r.payload)),
+      destination: destinationOf(r),
+      rows: covered.get(r.id) ?? [],
+      brief: briefOf(briefs.get(r.id)),
+    }));
 
   return { proposals: list, open, decidedToday };
 }
